@@ -1,0 +1,286 @@
+import { Component, type ReactNode, useEffect, useReducer, useRef } from "react";
+import type { Page } from "../api.ts";
+import { ancestorsOf, COVERS, type Cover, PAGE_ICONS, pageById } from "../pages.ts";
+import { cn } from "./cn.ts";
+import { Editor } from "./editor/Editor.tsx";
+import { Icon } from "./icons.tsx";
+import { messageOf } from "./saver.ts";
+import {
+  changePage,
+  newPage,
+  openPage,
+  pageFailed,
+  retrySave,
+  set,
+  sidebarShown,
+  titleOf,
+  toggleSidebar,
+  trashPage,
+  useStore,
+} from "./store.ts";
+import { Title, title } from "./Title.tsx";
+import { Button, IconButton } from "./ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/menu.tsx";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+
+const day = (time: number) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const lastEdited = (time: number) => {
+  if (Date.now() - time < 60_000) return "just now";
+  if (day(time) !== day(Date.now())) return day(time);
+  return `today at ${new Date(time).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`;
+};
+
+function Edited({ time }: { time: number }) {
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const timer = setInterval(redraw, 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return <p className="edited">Last edited {lastEdited(time)}</p>;
+}
+
+const CannotShow = ({ why }: { why: string | null }) => (
+  <p role="alert" className="mt-5">
+    Daftar cannot show this page, so it was left unchanged. {why}
+  </p>
+);
+
+/** Keeps an error while drawing a page inside the page, so the sidebar still works. */
+class Guard extends Component<{ children: ReactNode }, { error: unknown }> {
+  override state = { error: null };
+  static getDerivedStateFromError = (error: unknown) => ({ error: error ?? "Unknown error" });
+  override componentDidCatch(error: unknown) {
+    void pageFailed(error);
+  }
+  override render() {
+    if (this.state.error === null) return this.props.children;
+    return (
+      <div id="view">
+        <div className="page">
+          <CannotShow why={messageOf(this.state.error)} />
+        </div>
+      </div>
+    );
+  }
+}
+
+export function PageView({ inert }: { inert: boolean }) {
+  const open = useStore((state) => state.open);
+  const pages = useStore((state) => state.pages);
+  const page = open && pageById(pages, open.id);
+  return (
+    <main id="col" inert={inert}>
+      <Bar page={page ?? null} />
+      <Alerts />
+      {page && open ? (
+        <Guard key={open.opened}>
+          <div id="view">
+            {page.cover && Object.hasOwn(COVERS, page.cover) && <CoverStrip page={page} cover={page.cover as Cover} />}
+            <div className="page">
+              <IconPicker page={page} />
+              <Title editable={open.doc !== null} onEnter={() => document.querySelector<HTMLElement>(".tiptap")?.focus()} />
+              <Edited time={page.updatedAt} />
+              {open.doc ? (
+                <Editor doc={open.doc} />
+              ) : (
+                <CannotShow why={open.problem} />
+              )}
+            </div>
+          </div>
+        </Guard>
+      ) : (
+        <div id="view">
+          <div className="nil pt-[20vh]">
+            <p className="mb-3">This notebook has no pages.</p>
+            <Button variant="primary" onClick={() => newPage()}>
+              <Icon name="plus" />
+              New page
+            </Button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Bar({ page }: { page: Page | null }) {
+  const pages = useStore((state) => state.pages);
+  // A title of another page that is not on disk yet counts too.
+  const busy = useStore((state) => state.status === "saving" || state.renaming === "saving");
+  const failed = useStore((state) => typeof state.status === "object" || typeof state.renaming === "object");
+  const sidebar = useStore(sidebarShown);
+  const path = page ? ancestorsOf(pages, page).reverse() : [];
+  return (
+    <div className="bar electrobun-webkit-app-region-drag" id="bar">
+      {!sidebar && <IconButton id="openside" icon="side" label="Show sidebar" title="Show sidebar (⌘\)" className={NO_DRAG} onClick={() => toggleSidebar(true)} />}
+      <nav id="crumbs" aria-label="Breadcrumb">
+        {page && (
+          <ol>
+            {path.map((each) => (
+              <li key={each.id}>
+                <button type="button" className={cn("cut", NO_DRAG)} onClick={() => openPage(each.id)}>
+                  {titleOf(each)}
+                </button>
+                <span className="sl" aria-hidden="true">
+                  /
+                </span>
+              </li>
+            ))}
+            <li aria-current="page">
+              <span className="c cut">{titleOf(page)}</span>
+            </li>
+          </ol>
+        )}
+      </nav>
+      {page && (
+        <>
+          <span id="saved" className={cn(failed && "failed")}>
+            {failed ? "Not saved" : busy ? "Saving…" : "Saved"}
+          </span>
+          <IconButton
+            icon="star"
+            label="Favorite"
+            title={page.favorite ? "Remove from favorites" : "Add to favorites"}
+            aria-pressed={page.favorite}
+            className={cn("star", page.favorite && "on", NO_DRAG)}
+            onClick={() => changePage(page.id, { favorite: !page.favorite })}
+          />
+          <PageMenu page={page} />
+        </>
+      )}
+    </div>
+  );
+}
+const NO_DRAG = "electrobun-webkit-app-region-no-drag";
+
+function PageMenu({ page }: { page: Page }) {
+  // What to do once the menu has closed, instead of giving the focus back to its button.
+  const then = useRef<(() => void) | null>(null);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton icon="dots" label="Page menu" className={NO_DRAG} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          if (!then.current) return;
+          event.preventDefault();
+          then.current();
+          then.current = null;
+        }}
+      >
+        <DropdownMenuGroup>
+          <DropdownMenuItem icon="pencil" onSelect={() => (then.current = title.selectAll)}>
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem icon="image" onSelect={() => (then.current = () => document.querySelector<HTMLElement>(".pico")?.click())}>
+            Change icon
+          </DropdownMenuItem>
+          <DropdownMenuItem icon="cover" onSelect={() => changePage(page.id, { cover: page.cover ? null : "green" })}>
+            {page.cover ? "Remove cover" : "Add cover"}
+          </DropdownMenuItem>
+          <DropdownMenuItem icon="plus" onSelect={() => ((then.current = () => {}), newPage(page.id))}>
+            Add a page inside
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem icon="trash" danger onSelect={() => trashPage(page.id)}>
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Problems stay on screen until they are solved or put away. */
+function Alerts() {
+  const status = useStore((state) => state.status);
+  const notice = useStore((state) => state.notice);
+  return (
+    <>
+      {typeof status === "object" && (
+        <div role="alert" className="alert">
+          <p>{status.error}</p>
+          <Button onClick={() => retrySave()}>Retry</Button>
+        </div>
+      )}
+      {notice && (
+        <div role="alert" className="alert">
+          <p>{notice}</p>
+          <IconButton icon="x" label="Close message" onClick={() => set({ notice: null })} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function CoverStrip({ page, cover }: { page: Page; cover: Cover }) {
+  return (
+    <div className="cover" style={{ background: COVERS[cover].color }}>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="plain">Change cover</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" aria-label="Cover">
+          <DropdownMenuRadioGroup value={cover} onValueChange={(next) => changePage(page.id, { cover: next })}>
+            {Object.entries(COVERS).map(([key, { label, color }]) => (
+              <DropdownMenuRadioItem key={key} value={key} swatch={color}>
+                {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem icon="x" onSelect={() => changePage(page.id, { cover: null })}>
+            Remove cover
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function IconPicker({ page }: { page: Page }) {
+  const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const buttons = [...event.currentTarget.querySelectorAll("button")];
+    const by = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 6, ArrowUp: -6 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    buttons[buttons.indexOf(document.activeElement as HTMLButtonElement) + by]?.focus();
+  };
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="pico" aria-label="Change page icon" title="Change icon">
+          <Icon name={page.icon} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Page icon">
+        <div className="icons" onKeyDown={move}>
+          {Object.entries(PAGE_ICONS).map(([icon, label]) => (
+            <PopoverClose key={icon} asChild>
+              <button
+                type="button"
+                aria-label={label}
+                title={label}
+                aria-pressed={page.icon === icon}
+                onClick={() => changePage(page.id, { icon })}
+              >
+                <Icon name={icon} />
+              </button>
+            </PopoverClose>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

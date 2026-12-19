@@ -1,0 +1,48 @@
+{
+  "name": "daftar",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ui": "electrobun prepare && vite build",
+    "dev": "electrobun prepare && vite build && electrobun dev",
+    "build": "electrobun prepare && vite build && electrobun build --env=stable",
+    "typecheck": "electrobun prepare && tsc --noEmit",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@effect/sql-sqlite-bun": "4.2.1",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/extension-heading": "3.35.2",
+    "@tiptap/extension-highlight": "3.35.2",
+    "@tiptap/extension-link": "3.35.2",
+    "@tiptap/extension-list": "3.35.2",
+    "@tiptap/extensions": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/react": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "@tiptap/suggestion": "3.35.2",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "effect": "4.2.1",
+    "radix-ui": "^1.8.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@fontsource/baloo-2": "^5.3.1",
+    "@fontsource/halant": "^5.3.1",
+    "@fontsource/hind": "^5.3.1",
+    "@fontsource/mukta": "^5.3.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "1.4.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "electrobun": "2.0.8",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}

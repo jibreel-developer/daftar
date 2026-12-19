@@ -1,0 +1,58 @@
+import { DropdownMenu as Menu } from "radix-ui";
+import type { ComponentProps, ReactNode } from "react";
+import { cn } from "../cn.ts";
+import { Icon, type IconName } from "../icons.tsx";
+
+export const DropdownMenu = (props: ComponentProps<typeof Menu.Root>) => <Menu.Root modal={false} {...props} />;
+export const DropdownMenuTrigger = Menu.Trigger;
+export const DropdownMenuGroup = Menu.Group;
+export const DropdownMenuRadioGroup = Menu.RadioGroup;
+export const DropdownMenuSub = Menu.Sub;
+
+export const DropdownMenuContent = ({ className, ...props }: ComponentProps<typeof Menu.Content>) => (
+  <Menu.Portal>
+    <Menu.Content sideOffset={4} collisionPadding={8} align="start" className={cn("pop menu", className)} {...props} />
+  </Menu.Portal>
+);
+
+type ItemProps = { icon?: IconName; children: ReactNode };
+
+export const DropdownMenuItem = ({
+  icon,
+  danger,
+  children,
+  className,
+  ...props
+}: ItemProps & ComponentProps<typeof Menu.Item> & { danger?: boolean }) => (
+  <Menu.Item className={cn("mi", danger && "bad", className)} {...props}>
+    {icon && <Icon name={icon} />}
+    <span className="cut">{children}</span>
+  </Menu.Item>
+);
+
+export const DropdownMenuRadioItem = ({ icon, swatch, children, ...props }: ItemProps & ComponentProps<typeof Menu.RadioItem> & { swatch?: string }) => (
+  <Menu.RadioItem className="mi" {...props}>
+    {icon && <Icon name={icon} />}
+    {swatch && <i className="sw" style={{ background: swatch }} />}
+    <span className="cut">{children}</span>
+    <Menu.ItemIndicator className="ck">
+      <Icon name="tick" />
+    </Menu.ItemIndicator>
+  </Menu.RadioItem>
+);
+
+export const DropdownMenuLabel = (props: ComponentProps<typeof Menu.Label>) => <Menu.Label className="gl" {...props} />;
+export const DropdownMenuSeparator = () => <Menu.Separator className="sep" />;
+
+export const DropdownMenuSubTrigger = ({ icon, children, ...props }: ItemProps & ComponentProps<typeof Menu.SubTrigger>) => (
+  <Menu.SubTrigger className="mi" {...props}>
+    {icon && <Icon name={icon} />}
+    <span className="cut">{children}</span>
+    <Icon name="right" className="ck" />
+  </Menu.SubTrigger>
+);
+export const DropdownMenuSubContent = (props: ComponentProps<typeof Menu.SubContent>) => (
+  <Menu.Portal>
+    <Menu.SubContent sideOffset={4} collisionPadding={8} className="pop menu" {...props} />
+  </Menu.Portal>
+);

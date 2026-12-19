@@ -1,0 +1,488 @@
+import { useSyncExternalStore } from "react";
+import type { Command, Page, Settings, Workspace } from "../api.ts";
+import { ancestorsOf, childrenOf, isAlive, pageById } from "../pages.ts";
+import { call, quitting, wait } from "./client.ts";
+import { parseDoc } from "./editor/schema.ts";
+import { makeSaver, messageOf, type Saver, type SaveStatus } from "./saver.ts";
+
+export type OpenPage = {
+  id: string;
+  /** As typed, ahead of what is saved. */
+  title: string;
+  /** Null when the editor cannot show this page. `problem` then says why, and nothing is saved. */
+  doc: object | null;
+  problem: string | null;
+  /** Goes up each time a page is opened, so every opening gets a fresh editor and undo list. */
+  opened: number;
+};
+
+type State = {
+  ready: boolean;
+  folder: string | null;
+  pages: readonly Page[];
+  settings: Settings;
+  notice: string | null;
+  open: OpenPage | null;
+  status: SaveStatus;
+  /** Of the titles of pages that are not open. */
+  renaming: SaveStatus;
+  /** No typing while a page is being left or the app is closing. */
+  locked: boolean;
+  expanded: ReadonlySet<string>;
+  /** Opened in this session, latest first. */
+  recent: readonly string[];
+  dialog: "search" | "trash" | null;
+  /** On a narrow window the sidebar lies over the page, and starts hidden. */
+  narrow: boolean;
+  overlay: boolean;
+  toast: { text: string; undo?: () => void; key: number } | null;
+};
+
+const narrow = matchMedia("(max-width: 899px)");
+let state: State = {
+  ready: false,
+  folder: null,
+  pages: [],
+  settings: { look: "teal", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null },
+  notice: null,
+  open: null,
+  status: "saved",
+  renaming: "saved",
+  locked: false,
+  expanded: new Set(),
+  recent: [],
+  dialog: null,
+  narrow: narrow.matches,
+  overlay: false,
+  toast: null,
+};
+
+const listeners = new Set<() => void>();
+export const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+export const getState = () => state;
+export const set = (change: Partial<State>) => {
+  state = { ...state, ...change };
+  for (const listener of [...listeners]) listener();
+};
+export const useStore = <T>(select: (state: State) => T) => useSyncExternalStore(subscribe, () => select(state));
+
+narrow.addEventListener("change", () => set({ narrow: narrow.matches, overlay: false }));
+
+export const titleOf = (page: { title: string }) => page.title || "Untitled";
+/** The open page's title, or "" when none is open. */
+export const pageTitleOf = (state: State) => (state.folder && state.open ? titleOf(state.open) : "");
+/** On the window itself, which the Mac shows in the Window menu and Mission Control. Main adds " — Daftar". */
+export const sendWindowTitle = (title: string) =>
+  call((client) => client.setTitle({ title })).catch(() => {}); // Only a label: nothing to tell the user.
+export const livePage = (id: string | null): Page | null => {
+  const page = pageById(state.pages, id);
+  return page && isAlive(state.pages, page) ? page : null;
+};
+
+/* ---------- the editor on screen ---------- */
+
+/** What the open page offers to the rest of the app. */
+export type EditorHandle = {
+  read: () => object;
+  /** Ends an unfinished IME composition without losing it, then stops editing. */
+  lock: () => Promise<void>;
+  unlock: () => void;
+  focus: (where: "title" | "body") => void;
+  undo: () => void;
+  redo: () => void;
+};
+let editor: EditorHandle | null = null;
+/** Reads the open page's text. Outlives the editor, so text is still saved when the page view breaks. */
+let read: EditorHandle["read"] | null = null;
+export const setEditor = (next: EditorHandle | null) => {
+  editor = next;
+  if (next) read = next.read;
+  focusWanted();
+};
+
+/**
+ * Where the open page should take the focus, once it is on screen and no sidebar lies over it.
+ * The page behind the sidebar cannot take the focus, so asking at once would be lost.
+ */
+let wanted: "title" | "body" | null = null;
+const focusWanted = () => {
+  if (!wanted || !editor || (state.narrow && state.overlay)) return false;
+  editor.focus(wanted);
+  wanted = null;
+  return true;
+};
+const focusSoon = (where: "title" | "body") => {
+  wanted = where;
+  requestAnimationFrame(focusWanted);
+};
+
+/** Ends the rename that is being typed in the sidebar, keeping what was typed. */
+let endRename: (() => void) | null = null;
+export const setRenameEnd = (end: (() => void) | null) => void (endRename = end);
+
+let saver: Saver | null = null;
+export const retrySave = () => saver?.flush();
+export const bodyEdited = () => saver?.edited();
+
+/* ---------- doing things one after another ---------- */
+
+let toasts = 0;
+export const toast = (text: string, undo?: () => void) => set({ toast: { text, ...(undo && { undo }), key: ++toasts } });
+
+/** Anything that opens, leaves or changes pages waits for its turn, so two clicks cannot interleave. */
+let turn: Promise<unknown> = Promise.resolve();
+const inTurn = (work: () => Promise<unknown>) => {
+  const done = turn.then(work).catch((error) => {
+    unlock();
+    toast(messageOf(error));
+  });
+  turn = done;
+  return done;
+};
+
+/** New titles of pages that are not open, until they are on disk. A failed one is tried again later. */
+const renames = new Map<string, string>();
+let renamesAgain: ReturnType<typeof setTimeout> | undefined;
+const saveRenames = async (): Promise<string | null> => {
+  const folder = state.folder!;
+  let problem: string | null = null;
+  for (const [id, title] of [...renames]) {
+    if (!livePage(id)) {
+      renames.delete(id); // It went to the trash, where nothing can be renamed.
+      continue;
+    }
+    try {
+      const pages = await call((client) => client.updatePage({ folder, id, title }));
+      if (renames.get(id) === title) renames.delete(id);
+      setPages(pages);
+    } catch (error) {
+      problem = messageOf(error);
+    }
+  }
+  set({ renaming: renames.size === 0 ? "saved" : problem === null ? "saving" : { error: problem } });
+  clearTimeout(renamesAgain);
+  // ponytail: a fixed pause between tries, like forever() below. Never a tight loop on a failing disk.
+  if (renames.size > 0) renamesAgain = setTimeout(() => void inTurn(saveRenames), 1000);
+  return problem;
+};
+
+/** Stops typing and saves. Each result is null once that part is on disk, else the error. */
+const settle = async () => {
+  await editor?.lock();
+  endRename?.(); // Without an editor nothing has taken the focus from it yet.
+  set({ locked: true });
+  const renamed = await saveRenames();
+  const saved = (await saver?.flush()) ?? null;
+  return { renamed, saved };
+};
+const unlock = () => {
+  if (!state.locked) return;
+  set({ locked: false });
+  editor?.unlock();
+};
+/** Like settle, but a failed save keeps the page open, where its error and Retry are shown. */
+const leave = async () => {
+  const { renamed, saved } = await settle();
+  if (renamed !== null) toast(renamed); // About another page, so it does not hold this one.
+  if (saved === null) return true;
+  unlock();
+  return false;
+};
+
+const setPages = (pages: readonly Page[]) => {
+  const { open } = state;
+  // A title on screen may be newer than the saved one.
+  set({
+    pages: pages.map((page) => {
+      const title = page.id === open?.id ? open.title : renames.get(page.id);
+      return title === undefined || title === page.title ? page : { ...page, title };
+    }),
+  });
+};
+/** Shows a new title everywhere at once. */
+const retitle = (id: string, title: string) => {
+  const { open } = state;
+  set({
+    open: open?.id === id ? { ...open, title } : open,
+    pages: state.pages.map((page) => (page.id === id ? { ...page, title } : page)),
+  });
+};
+
+/** Puts a page on screen. Whatever was open must have been settled first. */
+const show = async (id: string | null, focus?: "title" | "body") => {
+  const page = livePage(id);
+  const opened = (state.open?.opened ?? 0) + 1;
+  if (!page) {
+    saver = null;
+    return set({ open: null, status: "saved", locked: false });
+  }
+  const folder = state.folder!;
+  const saved = await call((client) => client.openPage({ folder, id: page.id }));
+  let doc: object | null = null;
+  let problem: string | null = null;
+  try {
+    doc = parseDoc(saved);
+  } catch (error) {
+    problem = messageOf(error);
+  }
+  const mine = makeSaver(
+    async () => {
+      const { open } = state;
+      if (!read || open?.opened !== opened) throw new Error("the page is no longer open");
+      const doc = JSON.stringify(read());
+      const updatedAt = await call((client) => client.savePage({ folder, id: page.id, title: open.title, doc }));
+      set({ pages: state.pages.map((each) => (each.id === page.id ? { ...each, updatedAt } : each)) });
+    },
+    (status) => void (saver === mine && set({ status })),
+  );
+  saver = doc && mine;
+  read = null; // Until this page's own editor is there. The last page's text must never land in this one.
+  editor = null; // Nor may a focus meant for this page go to the last one.
+  wanted = null;
+  set({
+    open: { id: page.id, title: page.title, doc, problem, opened },
+    status: "saved",
+    locked: false,
+    overlay: false,
+    expanded: new Set([...state.expanded, ...ancestorsOf(state.pages, page).map((each) => each.id)]),
+    recent: [page.id, ...state.recent.filter((each) => each !== page.id)].slice(0, 8),
+  });
+  if (state.settings.lastPage !== page.id) changeSettings({ lastPage: page.id });
+  if (focus) focusSoon(focus);
+};
+
+/** The page view broke. Saves what was typed; after that the page counts as one that cannot be shown. */
+export const pageFailed = async (error: unknown) => {
+  const broken = state.open?.opened;
+  if (read && (await saver?.flush())) return; // Not saved: the error and its Retry stay on screen.
+  const { open } = state;
+  if (!open || open.opened !== broken) return;
+  saver = null;
+  set({ open: { ...open, doc: null, problem: messageOf(error) }, status: "saved" });
+};
+
+/* ---------- pages ---------- */
+
+export const openPage = (id: string, focus?: "title" | "body") =>
+  inTurn(async () => {
+    if (state.open?.id === id) {
+      set({ overlay: false });
+      if (focus) focusSoon(focus);
+    } else if (livePage(id) && (await leave())) await show(id, focus);
+  });
+
+export const newPage = (parent: string | null = null) =>
+  inTurn(async () => {
+    if (!state.folder || !(await leave())) return;
+    const folder = state.folder;
+    const id = crypto.randomUUID();
+    setPages(await call((client) => client.createPage({ folder, id, parent })));
+    await show(id, "title");
+  });
+
+export const setOpenTitle = (title: string) => {
+  const { open } = state;
+  if (!open || open.title === title) return;
+  if (renames.delete(open.id) && renames.size === 0) set({ renaming: "saved" }); // Saved with the text from here on.
+  retitle(open.id, title);
+  saver?.edited();
+};
+
+type Change = { icon?: string; cover?: string | null; favorite?: boolean };
+export const changePage = (id: string, change: Change) =>
+  inTurn(async () => {
+    const folder = state.folder!;
+    setPages(await call((client) => client.updatePage({ folder, id, ...change })));
+  });
+
+/** The open page's title is saved with its text; any other is changed directly. */
+export const renamePage = (id: string, title: string) => {
+  if (state.open?.id === id && state.open.doc) return setOpenTitle(title);
+  renames.set(id, title);
+  retitle(id, title);
+  if (state.renaming === "saved") set({ renaming: "saving" });
+  void inTurn(async () => {
+    const problem = await saveRenames();
+    if (problem !== null) toast(problem);
+  });
+};
+
+export const movePage = (id: string, parent: string | null, before: string | null) =>
+  inTurn(async () => {
+    const folder = state.folder!;
+    setPages(await call((client) => client.movePage({ folder, id, parent, before })));
+    if (parent) set({ expanded: new Set([...state.expanded, parent]) });
+  });
+
+export const trashPage = (id: string) =>
+  inTurn(async () => {
+    const page = livePage(id);
+    const was = livePage(state.open?.id ?? null);
+    if (!page) return;
+    const closing = was !== null && (was.id === id || ancestorsOf(state.pages, was).includes(page));
+    if (closing && !(await leave())) return; // Its last words must be on disk before it goes.
+    const folder = state.folder!;
+    setPages(await call((client) => client.trashPage({ folder, id })));
+    const undo = () => void restorePage(id, closing ? was.id : null);
+    toast(`Deleted ${titleOf(page)}`, undo);
+    if (!closing) return;
+    try {
+      await show(livePage(page.parent)?.id ?? childrenOf(state.pages, null)[0]?.id ?? null);
+    } catch (error) {
+      await show(null); // The deleted page must not stay open for typing.
+      toast(messageOf(error), undo);
+    }
+  });
+
+export const restorePage = (id: string, reopen: string | null = null) =>
+  inTurn(async () => {
+    const folder = state.folder!;
+    setPages(await call((client) => client.restorePage({ folder, id })));
+    set({ toast: null }); // Its Undo may be about this page.
+    if (state.open === null || reopen) if (await leave()) await show(reopen ?? id);
+  });
+
+export const deleteForever = (id: string) =>
+  inTurn(async () => {
+    const folder = state.folder!;
+    setPages(await call((client) => client.deletePage({ folder, id })));
+    set({ toast: null });
+  });
+
+export const search = async (query: string) => {
+  await saver?.flush(); // So what was just typed can be found.
+  const folder = state.folder!;
+  return call((client) => client.search({ folder, query }));
+};
+
+export const followLink = (href: string) => {
+  if (!href.startsWith("page:")) {
+    call((client) => client.openLink({ url: href })).catch((error) => toast(messageOf(error)));
+    return;
+  }
+  const id = href.slice("page:".length);
+  if (livePage(id)) void openPage(id);
+  else toast(linkProblem(id)!);
+};
+/** Why a page link leads nowhere, or null when it works. */
+export const linkProblem = (id: string) =>
+  livePage(id) ? null : state.pages.some((page) => page.id === id) ? "This page is in the trash" : "This page was deleted";
+
+/* ---------- this Mac ---------- */
+
+export const changeSettings = (change: Partial<Settings>) => {
+  const settings = { ...state.settings, ...change };
+  set({ settings });
+  call((client) => client.saveSettings(settings)).catch((error) => toast(messageOf(error)));
+};
+
+export const toggleExpanded = (id: string, open = !state.expanded.has(id)) => {
+  const expanded = new Set(state.expanded);
+  if (open) expanded.add(id);
+  else expanded.delete(id);
+  set({ expanded });
+};
+
+export const sidebarShown = (state: State) => (state.narrow ? state.overlay : state.settings.sidebarOpen);
+/** What had the focus before the sidebar came to lie over the page. */
+let behind: HTMLElement | null = null;
+export const toggleSidebar = (open = !sidebarShown(state)) => {
+  if (!state.narrow) return changeSettings({ sidebarOpen: open });
+  if (open && !state.overlay) {
+    behind = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    behind?.blur(); // Ends an IME composition with its text, before the page stops taking input.
+  }
+  set({ overlay: open });
+};
+/** Gives the focus back when the sidebar has gone and nothing else took it. */
+export const focusBehind = () => {
+  if (focusWanted()) return;
+  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  const to = behind?.isConnected && behind !== document.body ? behind : document.getElementById("openside");
+  to?.focus({ preventScroll: true });
+};
+
+const openWorkspace = async ({ folder, pages, settings, notice }: Workspace) => {
+  renames.clear(); // Saved, or given up on when the user was asked.
+  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), dialog: null });
+  await show(livePage(settings.lastPage)?.id ?? childrenOf(pages, null)[0]?.id ?? null);
+};
+
+export const changeFolder = () =>
+  inTurn(async () => {
+    const { renamed, saved } = await settle(); // No edits may land between the save and the switch.
+    const unsaved = saved ?? renamed;
+    try {
+      const next = await wait((client) => client.chooseFolder({ unsaved }));
+      if (next) return await openWorkspace(next);
+    } catch (error) {
+      set({ notice: messageOf(error) });
+    }
+    unlock(); // Cancelled or failed: the page keeps its text, saved or not.
+  });
+
+/* ---------- from the app itself ---------- */
+
+export const runCommand = (command: Command) => {
+  if (state.locked) return;
+  if (command === "undo" || command === "redo") {
+    const at = document.activeElement;
+    if (at instanceof HTMLInputElement) document.execCommand(command);
+    // The page behind a dialog is not what the user is looking at.
+    else if (!state.dialog && !at?.closest("[role=dialog], [role=alertdialog]")) editor?.[command]();
+  } else if (!state.folder) return;
+  else if (command === "search") set({ dialog: state.dialog === "search" ? null : "search" });
+  else if (command === "toggle-sidebar") toggleSidebar();
+  else {
+    set({ dialog: null });
+    void newPage();
+  }
+};
+
+/** Repeats for as long as the app runs. After an error it waits a moment, so it can neither stop nor spin. */
+const forever = async (step: () => Promise<unknown>) => {
+  for (;;) {
+    try {
+      await step();
+    } catch (error) {
+      console.error(error);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+};
+const answerCommand = async () => runCommand(await wait((client) => client.nextCommand()));
+const answerCloseRequest = async () => {
+  await wait((client) => client.closeRequested());
+  wait((client) => client.closeSeen()).catch(console.error); // At once, before waiting for a turn.
+  let failed: unknown = null;
+  await inTurn(async () => {
+    // Whatever goes wrong here, the app must hear that not everything was saved.
+    const error = await settle().then(({ renamed, saved }) => saved ?? renamed, messageOf);
+    try {
+      await wait((client) => client.flushed({ error })); // Returns only if the user keeps editing.
+    } catch (problem) {
+      // The editor stays locked, so no caret lands in a window that is going away.
+      if (problem === quitting) return;
+      failed = problem;
+    }
+    unlock();
+  });
+  if (failed) throw failed;
+};
+
+export const start = () => {
+  void forever(answerCloseRequest);
+  void forever(answerCommand);
+  // A reload is not offered anywhere, but if one happens this still hands over the last words.
+  addEventListener("pagehide", () => void (saver?.isDirty() && saver.flush()));
+  void inTurn(async () => {
+    try {
+      await openWorkspace(await call((client) => client.load()));
+    } catch (error) {
+      set({ ready: true, notice: messageOf(error) });
+    }
+  });
+};
