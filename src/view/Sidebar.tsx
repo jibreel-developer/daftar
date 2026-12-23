@@ -50,7 +50,19 @@ export function Sidebar() {
     <aside id="side" aria-label="Sidebar" style={{ width }}>
       <div className="strip electrobun-webkit-app-region-drag">
         <IconButton icon="side" label="Hide sidebar" title="Hide sidebar (⌘\)" className={NO_DRAG} onClick={() => toggleSidebar(false)} />
-        <IconButton icon="compose" label="New page" title="New page (⌘N)" className={NO_DRAG} onClick={() => newPage()} />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton icon="compose" label="New page" title="New page (⌘N)" className={NO_DRAG} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent aria-label="New page">
+            <DropdownMenuItem icon="doc" onSelect={() => newPage()}>
+              New page
+            </DropdownMenuItem>
+            <DropdownMenuItem icon="table" onSelect={() => newDatabase()}>
+              New database
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <div className="sec">
         <button type="button" id="find" onClick={() => set({ dialog: "search" })}>
