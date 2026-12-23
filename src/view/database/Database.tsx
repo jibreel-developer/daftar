@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { type Choice, COLOURS, type Column, type DatabaseSchema, type Page, type Tab } from "../../api.ts";
+import type { Result } from "../../formula.ts";
+import { rowsOf } from "../../pages.ts";
 import { cn } from "../cn.ts";
 import { isIme } from "../ime.ts";
 import { Icon } from "../icons.tsx";
@@ -19,9 +21,10 @@ import {
   DropdownMenuTrigger,
 } from "../ui/menu.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
-import { CellEditor, isWorkedOut, Pill, TYPES } from "./Cells.tsx";
-import { byColumn, cellOf, columnIn, filtersOf, numberText, schemaOf, shownRows, total } from "./data.ts";
-import { addRow, Board, Calendar } from "./Views.tsx";
+import { CellEditor, Pill, TYPES } from "./Cells.tsx";
+import { byColumn, cellOf, checkOf, columnIn, filtersOf, isNumeric, kindOf, numberText, resultOf, resultsOf, sameResults, schemaOf, shownRows, total } from "./data.ts";
+import { FormulaEditor, FormulaItem } from "./Formula.tsx";
+import { addRow, Board, Calendar, editTab } from "./Views.tsx";
 
 export type View = "table" | "board" | "calendar";
 export const VIEWS: [View, string, "table" | "board" | "cal"][] = [
@@ -40,23 +43,20 @@ export const openDatabase = (id: string, view: View) => {
 };
 
 /** The rows in the order the database's current tab shows them. */
-export const rowsInView = (pages: readonly Page[], database: Page) => {
+export const rowsInView = (pages: readonly Page[], database: Page, today: string) => {
   const schema = schemaOf(database);
-  return schema && schema !== "unreadable" ? shownRows(pages, database.id, schema, schema.tabs[tabOf(database.id)], searches.get(database.id)) : [];
+  return schema && schema !== "unreadable" ? shownRows(pages, database.id, schema, schema.tabs[tabOf(database.id)], today, searches.get(database.id)) : [];
 };
 
 const focusTitleOf = (row: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`#db tr[data-row="${row}"] td.nm input`)?.focus());
 const focusSoon = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
-/** Changes one tab's settings as saved when the change gets its turn. */
-const editTab = (database: string, view: View, change: (tab: Tab) => Partial<Tab>) =>
-  editSchema(database, (now) => ({ ...now, tabs: { ...now.tabs, [view]: { ...now.tabs[view], ...change(now.tabs[view]) } } }));
-
 /** A database: icon, title, tabs and the current tab. `icon` is the page's icon picker. */
 export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   const schema = schemaOf(page);
   const pages = useStore((state) => state.pages);
+  const today = useStore((state) => state.today);
   const [view, setView] = useState(() => tabOf(page.id));
   /** Null: the search field is closed. */
   const [query, setQueryState] = useState<string | null>(() => searches.get(page.id) ?? null);
@@ -72,7 +72,7 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   };
   const readable = schema !== "unreadable" && schema !== null;
   const shown = readable ? schema.tabs[view] : null;
-  const rows = useMemo(() => (shown ? shownRows(pages, page.id, schema as DatabaseSchema, shown, query ?? "") : []), [pages, page.id, schema, shown, query]);
+  const rows = useMemo(() => (shown ? shownRows(pages, page.id, schema as DatabaseSchema, shown, today, query ?? "") : []), [pages, page.id, schema, shown, today, query]);
   if (!readable)
     return (
       <div className="dbp">
@@ -84,7 +84,7 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
       </div>
     );
   const tab = schema.tabs[view]; // The same object as `shown` above, by the schema cache.
-  const filters = filtersOf(schema, tab);
+  const filters = filtersOf(pages, page.id, schema, tab);
   const sorted = view === "calendar" ? null : columnIn(schema, tab.sort?.column);
   const narrowed = filters.length > 0 || !!query?.trim();
   const clearFilters = (sort: boolean) => {
@@ -173,7 +173,9 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
             {filters.map(([column, ticked]) => (
               <span key={column.id}>
                 {column.name || "Untitled"}:{" "}
-                {column.type === "checkbox"
+                {column.type === "formula"
+                  ? ticked.map((each) => (each === true ? "Yes" : each === false ? "No" : each)).join(", ")
+                  : column.type === "checkbox"
                   ? [true, false].filter((each) => ticked.includes(each)).map((each) => (each ? "Checked" : "Unchecked")).join(", ")
                   : (column.choices ?? []).filter((choice) => ticked.includes(choice.id)).map((choice) => choice.label).join(", ")}
               </span>
@@ -198,7 +200,7 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
             </button>
           </div>
         ) : view === "table" ? (
-          <Table database={page} schema={schema} rows={rows} add={() => void add(false)} />
+          <Table database={page} schema={schema} rows={rows} pages={pages} today={today} add={() => void add(false)} />
         ) : view === "board" ? (
           <Board database={page} schema={schema} rows={rows} cleared={() => setQuery(null)} />
         ) : (
@@ -235,10 +237,8 @@ function ByMenu({ database, schema, view }: { database: string; schema: Database
   );
 }
 
-/** Tick boxes for every Select, Multi-select and Checkbox column. */
+/** Tick boxes for every Select, Multi-select and Checkbox column, and for formulas that give text or Yes/No. */
 function FilterButton({ database, schema, view, on }: { database: string; schema: DatabaseSchema; view: View; on: boolean }) {
-  const columns = schema.columns.filter((column) => column.type === "select" || column.type === "multi" || column.type === "checkbox");
-  const filter = schema.tabs[view].filter;
   const tick = (column: string, value: string | boolean, ticked: boolean) =>
     void editTab(database, view, (now) => {
       const rest = (now.filter[column] ?? []).filter((each) => each !== value);
@@ -262,32 +262,60 @@ function FilterButton({ database, schema, view, on }: { database: string; schema
           boxes[(boxes.indexOf(document.activeElement as HTMLInputElement) + by + boxes.length) % boxes.length]?.focus();
         }}
       >
-        {columns.length === 0 && <p className="gl">Only Select, Multi-select and Checkbox columns can be filtered.</p>}
-        {columns.map((column) => {
-          const options: [string | boolean, ReactNode, string][] =
-            column.type === "checkbox"
-              ? [
-                  [true, "Checked", "Checked"],
-                  [false, "Unchecked", "Unchecked"],
-                ]
-              : (column.choices ?? []).map((choice) => [choice.id, <Pill choice={choice} />, choice.label]);
-          return (
-            <div key={column.id} role="group" aria-label={column.name || "Untitled"}>
-              <div className="gl" aria-hidden="true">
-                {column.name || "Untitled"}
-              </div>
-              {options.map(([value, drawn, label]) => (
-                <label key={String(value)} className="mi">
-                  <Tick label={label} saved={filter[column.id]?.includes(value) ?? false} change={(on) => tick(column.id, value, on)} />
-                  {drawn}
-                </label>
-              ))}
-            </div>
-          );
-        })}
+        <Ticks database={database} schema={schema} filter={schema.tabs[view].filter} tick={tick} />
       </PopoverContent>
     </Popover>
   );
+}
+
+/** At most this many values of a text formula are offered. */
+const OFFERED = 20;
+/** Its own component, so that the values are only gathered while the filter is open. */
+function Ticks({ database, schema, filter, tick }: { database: string; schema: DatabaseSchema; filter: Tab["filter"]; tick: (column: string, value: string | boolean, on: boolean) => void }) {
+  const pages = useStore((state) => state.pages);
+  const today = useStore((state) => state.today);
+  // What was ticked when this opened stays listed, so taking a tick away does not take its box away too.
+  const [opened] = useState(filter);
+  const columns = schema.columns.flatMap((column) => {
+    const kind = kindOf(pages, database, column);
+    return column.type === "select" || column.type === "multi" || column.type === "checkbox" || kind === "text" || kind === "bool" ? [[column, kind] as const] : [];
+  });
+  if (columns.length === 0) return <p className="gl">Only Select, Multi-select and Checkbox columns can be filtered, and formulas that give text or Yes/No.</p>;
+  return columns.map(([column, kind]) => {
+    let options: [string | boolean, ReactNode, string][];
+    let more = 0;
+    if (column.type === "checkbox" || kind === "bool") {
+      const [on, off] = kind ? ["Yes", "No"] : ["Checked", "Unchecked"];
+      options = [
+        [true, on, on!],
+        [false, off, off!],
+      ];
+    } else if (kind === "text") {
+      const results = rowsOf(pages, database).map((row) => resultOf(pages, row, column, today));
+      const all = [...new Set(results.flatMap((each) => (each.kind === "text" ? [each.text] : [])))].sort((a, b) => a.localeCompare(b));
+      more = Math.max(0, all.length - OFFERED);
+      const ticked = [...(filter[column.id] ?? []), ...(opened[column.id] ?? [])].filter((each) => typeof each === "string");
+      options = [...new Set([...all.slice(0, OFFERED), ...ticked])].map((each) => [each, <span className="cut">{each}</span>, each]);
+    } else options = (column.choices ?? []).map((choice) => [choice.id, <Pill choice={choice} />, choice.label]);
+    return (
+      <div key={column.id} role="group" aria-label={column.name || "Untitled"}>
+        <div className="gl" aria-hidden="true">
+          {column.name || "Untitled"}
+        </div>
+        {options.map(([value, drawn, label]) => (
+          <label key={String(value)} className="mi">
+            <Tick label={label} saved={filter[column.id]?.includes(value) ?? false} change={(on) => tick(column.id, value, on)} />
+            {drawn}
+          </label>
+        ))}
+        {more > 0 && (
+          <p className="gl">
+            The first {OFFERED} of {OFFERED + more} values. Search rows finds the others.
+          </p>
+        )}
+      </div>
+    );
+  });
 }
 
 /** A tick box that shows a click at once; the saved value wins when it comes back. Keeps its focus throughout. */
@@ -385,11 +413,17 @@ function DbTitle({ page }: { page: Page }) {
 
 const WIDTHS: Record<Column["type"], number> = { title: 0, text: 180, url: 180, number: 128, select: 118, multi: 170, date: 126, checkbox: 96, relation: 170, formula: 128 };
 
-function Table({ database, schema, rows, add }: { database: Page; schema: DatabaseSchema; rows: readonly Page[]; add: () => void }) {
+type TableProps = { database: Page; schema: DatabaseSchema; rows: readonly Page[]; pages: readonly Page[]; today: string; add: () => void };
+function Table({ database, schema, rows, pages, today, add }: TableProps) {
   const current = useStore((state) => (state.panel && !state.narrow ? state.open?.id : null));
   const { columns } = schema;
   const tab = schema.tabs.table;
   const sorted = columnIn(schema, tab.sort?.column);
+  // The same set until a column's kind changes, so that rows can compare it.
+  const ids = columns.filter((column) => isNumeric(pages, database.id, column)).map((column) => column.id).join("\n");
+  const numeric = useMemo(() => new Set(ids.split("\n")), [ids]);
+  const formulas = columns.filter((column) => column.type === "formula");
+  const results = rows.map((row) => resultsOf(pages, row, formulas, today));
   return (
     <div className="scx">
       <table className="tbl" style={{ minWidth: Math.max(690, 240 + columns.reduce((sum, column) => sum + WIDTHS[column.type], 0)) }}>
@@ -401,13 +435,13 @@ function Table({ database, schema, rows, add }: { database: Page; schema: Databa
         <thead>
           <tr>
             {columns.map((column) => (
-              <Header key={column.id} database={database.id} schema={schema} column={column} sort={sorted?.id === column.id ? tab.sort : null} />
+              <Header key={column.id} database={database.id} schema={schema} column={column} pages={pages} first={rows[0]} numeric={numeric.has(column.id)} sort={sorted?.id === column.id ? tab.sort : null} />
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <Row key={row.id} row={row} columns={columns} current={row.id === current} />
+          {rows.map((row, i) => (
+            <Row key={row.id} row={row} columns={columns} numeric={numeric} results={results[i]!} current={row.id === current} />
           ))}
           <tr>
             <td colSpan={columns.length}>
@@ -421,7 +455,7 @@ function Table({ database, schema, rows, add }: { database: Page; schema: Databa
         <tfoot>
           <tr>
             {columns.map((column) => (
-              <td key={column.id} className={cn(column.type === "number" && "num")}>
+              <td key={column.id} className={cn(numeric.has(column.id) && "num")}>
                 {column.type === "title" && (
                   <>
                     Count<b>{rows.length}</b>
@@ -432,6 +466,9 @@ function Table({ database, schema, rows, add }: { database: Page; schema: Databa
                     Sum<b>{numberText(total(rows.map((row) => cellOf(row, column) as number | null)), column)}</b>
                   </>
                 )}
+                {column.type === "formula" && numeric.has(column.id) && (
+                  <FormulaSum pages={pages} database={database.id} column={column} results={results.map((each) => each[formulas.indexOf(column)]!)} />
+                )}
               </td>
             ))}
           </tr>
@@ -441,14 +478,28 @@ function Table({ database, schema, rows, add }: { database: Page; schema: Databa
   );
 }
 
-/** Each edit brings a whole new page list; a row draws again only when its own values or the columns changed. */
+/** Never a sum with a row missing from it: with an error among the rows, their number shows instead. */
+function FormulaSum({ pages, database, column, results }: { pages: readonly Page[]; database: string; column: Column; results: readonly Result[] }) {
+  const errors = results.filter((each) => each.kind === "error").length;
+  if (errors) return <b>{`${errors} ${errors === 1 ? "error" : "errors"}`}</b>;
+  const check = checkOf(pages, database, column.id);
+  const sum = total(results.map((each) => (each.kind === "number" ? each.exact : null)));
+  return (
+    <>
+      Sum<b>{numberText(sum, "error" in check ? column : check)}</b>
+    </>
+  );
+}
+
+/** Each edit brings a whole new page list; a row draws again only when its own values, its results or the columns changed. */
 const Row = memo(
-  function Row({ row, columns, current }: { row: Page; columns: readonly Column[]; current: boolean }) {
+  function Row({ row, columns, numeric, results, current }: { row: Page; columns: readonly Column[]; numeric: ReadonlySet<string>; results: readonly Result[]; current: boolean }) {
+    let formulas = 0;
     return (
       <tr className={cn(current && "cur")} data-row={row.id}>
         {columns.map((column) => (
-          <td key={column.id} className={cn(column.type === "title" && "nm", column.type === "number" && "num")}>
-            <CellEditor row={row} column={column} area="t" />
+          <td key={column.id} className={cn(column.type === "title" && "nm", numeric.has(column.id) && "num")}>
+            <CellEditor row={row} column={column} area="t" result={column.type === "formula" ? results[formulas++] : undefined} />
             {column.type === "title" && (
               <button type="button" className="btn sec" aria-label={`Open ${titleOf(row)}`} onClick={() => openRow(row.id)}>
                 Open
@@ -459,7 +510,7 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.columns === b.columns && a.current === b.current,
+  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.columns === b.columns && a.numeric === b.numeric && a.current === b.current && sameResults(a.results, b.results),
 );
 
 const newId = () => crypto.randomUUID();
@@ -468,14 +519,26 @@ let renameFirst: string | null = null;
 /** The column being dragged. Kept here, not read from dataTransfer: WebKit hides a custom type there during the drag. */
 let draggedColumn: string | null = null;
 
-function Header({ database, schema, column, sort }: { database: string; schema: DatabaseSchema; column: Column; sort: DatabaseSchema["tabs"]["table"]["sort"] }) {
+type HeaderProps = {
+  database: string;
+  schema: DatabaseSchema;
+  column: Column;
+  pages: readonly Page[];
+  /** The first row shown: the formula editor shows its result. */
+  first: Page | undefined;
+  numeric: boolean;
+  sort: Tab["sort"];
+};
+function Header({ database, schema, column, pages, first, numeric, sort }: HeaderProps) {
   const [renaming, setRenaming] = useState(() => renameFirst === column.id);
-  const [choosing, setChoosing] = useState(false);
+  /** What the popover on this header edits. */
+  const [editing, setEditing] = useState<"choices" | "formula" | null>(null);
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState(false);
   const wasOpen = useRef(false);
   const then = useRef<(() => void) | null>(null);
   const [name, icon] = [column.name || "Untitled", TYPES[column.type][1]];
+  const check = column.type === "formula" ? checkOf(pages, database, column.id) : null;
 
   // Each change works on the schema as saved when its turn comes, never on what this header was drawn with.
   const edit = (change: (schema: DatabaseSchema) => DatabaseSchema) => editSchema(database, change);
@@ -518,7 +581,7 @@ function Header({ database, schema, column, sort }: { database: string; schema: 
     <th
       scope="col"
       data-col={column.id}
-      className={cn(column.type === "number" && "num", over && "over")}
+      className={cn(numeric && "num", over && "over")}
       aria-sort={sort ? (sort.desc ? "descending" : "ascending") : undefined}
       // The cell drags, not its button, as a board card and a sidebar row do: WebKit drops nothing on a header
       // whose draggable button is both the thing dragged and the thing under the pointer.
@@ -586,7 +649,8 @@ function Header({ database, schema, column, sort }: { database: string; schema: 
           }}
         />
       ) : (
-        <Popover open={choosing} onOpenChange={setChoosing}>
+        // The formula editor is modal: a click that misses it must not also open a page and take the text with it.
+        <Popover open={editing !== null} modal={editing === "formula"} onOpenChange={(open) => !open && setEditing(null)}>
           <DropdownMenu open={menu} onOpenChange={setMenu}>
             <PopoverAnchor asChild>
               <DropdownMenuTrigger asChild>
@@ -635,27 +699,34 @@ function Header({ database, schema, column, sort }: { database: string; schema: 
               <DropdownMenuItem icon="pencil" onSelect={() => (then.current = () => setRenaming(true))}>
                 Rename
               </DropdownMenuItem>
-              {column.type !== "title" && (
+              {column.type !== "title" && column.type !== "formula" && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger icon={icon}>Type</DropdownMenuSubTrigger>
                   <DropdownMenuSubContent aria-label="Type">
                     <DropdownMenuRadioGroup value={column.type} onValueChange={(type) => void retype(type as Column["type"])}>
                       {Object.entries(TYPES)
-                        .filter(([type]) => type !== "title" && !isWorkedOut(type as Column["type"]))
+                        .filter(([type]) => type !== "title" && type !== "relation" && type !== "formula")
                         .map(([type, [label, icon]]) => (
                           <DropdownMenuRadioItem key={type} value={type} icon={icon}>
                             {label}
                           </DropdownMenuRadioItem>
                         ))}
                     </DropdownMenuRadioGroup>
+                    {/* Not one of the radio items: choosing it changes nothing yet, it opens the editor. */}
+                    <FormulaItem database={database} column={column} onSelect={() => (then.current = () => setEditing("formula"))} />
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
-              {column.type === "number" && (
+              {column.type === "formula" && (
+                <DropdownMenuItem icon={icon} onSelect={() => (then.current = () => setEditing("formula"))}>
+                  Edit formula
+                </DropdownMenuItem>
+              )}
+              {(column.type === "number" || (check && "kind" in check && check.kind === "number")) && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger icon="hash">Number format</DropdownMenuSubTrigger>
                   <DropdownMenuSubContent aria-label="Number format">
-                    <DropdownMenuRadioGroup value={column.format ?? "plain"} onValueChange={(format) => void change({ format: format as "plain" | "rupees" })}>
+                    <DropdownMenuRadioGroup value={(check && "kind" in check ? check.format : column.format) ?? "plain"} onValueChange={(format) => void change({ format: format as "plain" | "rupees" })}>
                       <DropdownMenuRadioItem value="plain">Plain</DropdownMenuRadioItem>
                       <DropdownMenuRadioItem value="rupees">Rupees (₹)</DropdownMenuRadioItem>
                     </DropdownMenuRadioGroup>
@@ -663,7 +734,7 @@ function Header({ database, schema, column, sort }: { database: string; schema: 
                 </DropdownMenuSub>
               )}
               {(column.type === "select" || column.type === "multi") && (
-                <DropdownMenuItem icon="status" onSelect={() => (then.current = () => setChoosing(true))}>
+                <DropdownMenuItem icon="status" onSelect={() => (then.current = () => setEditing("choices"))}>
                   Edit choices
                 </DropdownMenuItem>
               )}
@@ -686,7 +757,17 @@ function Header({ database, schema, column, sort }: { database: string; schema: 
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-          {choosing && (
+          {editing === "formula" && (
+            <FormulaEditor
+              database={database}
+              column={column}
+              first={first}
+              close={() => setEditing(null)}
+              // After a click elsewhere the focus is where the click put it.
+              onCloseAutoFocus={() => document.activeElement === document.body && own.current?.focus()}
+            />
+          )}
+          {editing === "choices" && (
             <PopoverContent aria-label={`Choices of ${name}`} className="choices" onCloseAutoFocus={() => own.current?.focus()}>
               <Choices column={column} change={change} />
             </PopoverContent>

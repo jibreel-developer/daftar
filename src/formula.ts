@@ -83,7 +83,8 @@ const EVERY = 340;
 export const numberText = (value: number | Exact, column: Pick<Column, "format">): string => {
   const number = typeof value === "number" ? exactOf(value) : value;
   const rupees = column.format === "rupees";
-  const places = number.d === 1n ? 0 : rupees ? EVERY : 10;
+  // Paise need 2 places, not 340 digits: a formula column is thousands of these on every edit.
+  const places = number.d === 1n ? 0 : 100n % number.d === 0n ? 2 : rupees ? EVERY : 10;
   const scaled = scaledOf(number, places);
   const digits = scaled.toString().padStart(places + 1, "0");
   const whole = digits.slice(0, digits.length - places);
@@ -148,21 +149,25 @@ const PATTERNS = [
   ["sign", /(?:!=|<=|>=|[-+*/%&(),.=<>])/y],
 ] as const;
 
-/** Stored text has its columns as `{id}`, typed text as `[Name]`; the other pair of brackets is refused. Never throws. */
+/**
+ * Stored text has its columns as `{id}`, typed text as `[Name]`; the other pair of brackets is refused. Never throws.
+ * A Mac may turn " into “ or ” while typing, and which one depends on the caret: a text opened by either ends at any of the three.
+ */
 const tokens = (text: string, typed: boolean): Token[] => {
   const [open, close] = typed ? "[]" : "{}";
   const list: Token[] = [];
   let at = 0;
-  /** From just after an opening mark to its end. The end mark written twice is the mark itself. */
-  const inside = (end: string) => {
+  /** From just after an opening mark to its end, which is any of `ends`. The end mark written twice is the mark itself. */
+  const inside = (ends: string) => {
     let found = "";
     for (;;) {
-      const stop = text.indexOf(end, at);
-      if (stop < 0) return null;
+      let stop = at;
+      while (stop < text.length && !ends.includes(text[stop]!)) stop++;
+      if (stop === text.length) return null;
       found += text.slice(at, stop);
       at = stop + 1;
-      if (text[at] !== end) return found;
-      found += end;
+      if (text[at] !== text[stop]) return found;
+      found += text[stop];
       at++;
     }
   };
@@ -170,11 +175,11 @@ const tokens = (text: string, typed: boolean): Token[] => {
     const from = at;
     const char = String.fromCodePoint(text.codePointAt(at)!);
     if (/\s/.test(char)) at++;
-    else if (char === '"' || char === open) {
+    else if (char === '"' || char === "“" || char === "”" || char === open) {
       at++;
-      const found = inside(char === '"' ? '"' : close!);
+      const found = inside(char === open ? close! : char === '"' ? '"' : "“”\"");
       if (found === null) at = text.length;
-      list.push(found === null ? { type: "bad", text: `A ${char} is not closed`, from, to: at } : { type: char === '"' ? "text" : "ref", text: found, from, to: at });
+      list.push(found === null ? { type: "bad", text: `A ${char} is not closed`, from, to: at } : { type: char === open ? "ref" : "text", text: found, from, to: at });
     } else {
       const pattern = PATTERNS.find(([, each]) => {
         each.lastIndex = at;

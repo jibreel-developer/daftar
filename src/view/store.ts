@@ -3,7 +3,7 @@ import type { Cell, Column, Command, DatabaseSchema, Page, Settings, Workspace }
 import { ancestorsOf, childrenOf, isAlive, pageById, readSchema } from "../pages.ts";
 import { call, quitting, wait } from "./client.ts";
 import { parseDoc } from "./editor/schema.ts";
-import { schemaOf } from "./database/data.ts";
+import { iso, schemaOf } from "./database/data.ts";
 import { makeSaver, messageOf, type Saver, type SaveStatus } from "./saver.ts";
 
 export type OpenPage = {
@@ -39,6 +39,8 @@ type State = {
   /** An open database row shows in a panel beside its database, not as a full page. Never on a narrow window. */
   panel: boolean;
   toast: { text: string; undo?: () => void; key: number } | null;
+  /** The local day as YYYY-MM-DD, for today() in formulas. Looked at again when the window is. */
+  today: string;
 };
 
 const narrow = matchMedia("(max-width: 899px)");
@@ -59,6 +61,7 @@ let state: State = {
   overlay: false,
   panel: false,
   toast: null,
+  today: iso(new Date()),
 };
 
 const listeners = new Set<() => void>();
@@ -443,6 +446,22 @@ export const editSchema = (id: string, change: (schema: DatabaseSchema) => Datab
     setPages(await call((client) => client.setSchema({ folder, id, schema: change(schema) })));
   });
 
+/** `editSchema` for a form that stays open when saving fails: gives back why, or null once it is on disk. */
+export const trySchema = async (id: string, change: (schema: DatabaseSchema) => DatabaseSchema) => {
+  let problem: string | null = null;
+  await inTurn(async () => {
+    try {
+      const schema = schemaIn(id);
+      if (!schema) throw new Error("This database can no longer be changed.");
+      const folder = state.folder!;
+      setPages(await call((client) => client.setSchema({ folder, id, schema: change(schema) })));
+    } catch (error) {
+      problem = messageOf(error);
+    }
+  });
+  return problem;
+};
+
 const schemaIn = (database: string) => {
   const schema = readSchema(livePage(database)?.schema);
   return schema === "unreadable" ? null : schema;
@@ -545,16 +564,27 @@ export const changeFolder = () =>
 
 /* ---------- from the app itself ---------- */
 
+/** Closes the open formula editor, or gives false when that would lose changed text. */
+let leaveEditor: (() => boolean) | null = null;
+/** For the editor while it is open. Gives back how to stop. */
+export const onLeave = (leave: () => boolean) => {
+  leaveEditor = leave;
+  return () => {
+    leaveEditor = null;
+  };
+};
+
 export const runCommand = (command: Command) => {
   if (state.locked) return;
   if (command === "undo" || command === "redo") {
     const at = document.activeElement;
-    if (at instanceof HTMLInputElement) document.execCommand(command);
+    if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) document.execCommand(command);
     // The page behind a dialog is not what the user is looking at.
     else if (!state.dialog && !at?.closest("[role=dialog], [role=alertdialog]")) editor?.[command]();
   } else if (!state.folder) return;
-  else if (command === "search") set({ dialog: state.dialog === "search" ? null : "search" });
   else if (command === "toggle-sidebar") toggleSidebar();
+  else if (leaveEditor?.() === false) return;
+  else if (command === "search") set({ dialog: state.dialog === "search" ? null : "search" });
   else {
     set({ dialog: null });
     void newPage();
@@ -595,6 +625,12 @@ const answerCloseRequest = async () => {
 export const start = () => {
   void forever(answerCloseRequest);
   void forever(answerCommand);
+  const newDay = () => {
+    const today = iso(new Date());
+    if (today !== state.today) set({ today });
+  };
+  addEventListener("focus", newDay);
+  addEventListener("visibilitychange", newDay); // Comes up from the document.
   // A reload is not offered anywhere, but if one happens this still hands over the last words.
   addEventListener("pagehide", () => void (saver?.isDirty() && saver.flush()));
   void inTurn(async () => {

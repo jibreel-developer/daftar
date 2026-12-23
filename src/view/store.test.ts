@@ -21,7 +21,7 @@ const page = (id: string, title = id): Page => ({
 });
 let pages: Page[] = [];
 let log: string[] = [];
-const fail = { updatePage: false, openPage: "", nextCommand: 0, flushed: 0 };
+const fail = { setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 };
 let close = Promise.withResolvers<void>();
 let command = Promise.withResolvers<string>();
 const settings = { look: "teal", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
@@ -40,8 +40,10 @@ const engine = {
   },
   trashPage: async ({ id }: { id: string }) => (pages = pages.map((each) => (each.id === id ? { ...each, deletedAt: 1 } : each))),
   restorePage: async ({ id }: { id: string }) => (pages = pages.map((each) => (each.id === id ? { ...each, deletedAt: null } : each))),
-  setSchema: async ({ id, schema }: { id: string; schema: object }) =>
-    (pages = pages.map((each) => (each.id === id ? { ...each, schema: writeSchema(schema as never) } : each))),
+  setSchema: async ({ id, schema }: { id: string; schema: object }) => {
+    if (fail.setSchema) throw new Error(fail.setSchema);
+    return (pages = pages.map((each) => (each.id === id ? { ...each, schema: writeSchema(schema as never) } : each)));
+  },
   saveSettings: async () => {},
   closeRequested: () => close.promise,
   closeSeen: async () => void log.push("seen"),
@@ -69,7 +71,7 @@ let started = false;
 beforeEach(async () => {
   pages = [page("a"), page("b"), page("odd")];
   log = [];
-  Object.assign(fail, { updatePage: false, openPage: "", nextCommand: 0, flushed: 0 });
+  Object.assign(fail, { setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 });
   if (!started) {
     started = true;
     store.start();
@@ -158,4 +160,19 @@ test("a deleted column comes back in its place with Undo, and so does a deleted 
   expect(store.livePage("row")).toBeNull();
   store.getState().toast!.undo!();
   await until(() => store.livePage("row") !== null);
+});
+
+test("a schema change that is refused is told to its form, not in a toast, and works on what was saved before it", async () => {
+  const schema = newSchema();
+  pages = [...pages, { ...page("db"), schema: writeSchema(schema) }];
+  store.set({ pages });
+  const named = (name: string) => (now: typeof schema) => ({ ...now, columns: now.columns.map((column, i) => (i === 1 ? { ...column, name: column.name + name } : column)) });
+  fail.setSchema = "refused";
+  expect<string | null>(await store.trySchema("db", named("x"))).toBe("refused");
+  expect<string | null>(await store.trySchema("gone", named("x"))).toBe("This database can no longer be changed.");
+  expect(store.getState().toast).toBeNull();
+  fail.setSchema = "";
+  const both = [store.editSchema("db", named(" one")), store.trySchema("db", named(" two"))];
+  expect((await Promise.all(both))[1]).toBeNull();
+  expect((readSchema(store.getState().pages.at(-1)!.schema) as typeof schema).columns[1]!.name).toBe("Status one two");
 });

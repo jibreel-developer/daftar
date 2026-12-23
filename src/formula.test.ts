@@ -653,6 +653,27 @@ test("stored by id, shown by name, and back again, with odd names", () => {
   expect(fromNames(pages, "j", `[Qty [box]]] + ${"1 + ".repeat(600)}1`)).toEqual({ error: "Longer than 2,000 characters" });
 });
 
+test("curly quotes around a text work like straight ones, and are kept as typed", () => {
+  const pages = [database("j", "Jobs", [number("q", undefined, "Qty"), number("w", undefined, "The “big” one")])];
+  const round = (stored: string, names: string) => {
+    expect(fromNames(pages, "j", names)).toEqual({ stored });
+    expect(toNames(pages, "j", stored)).toBe(names);
+  };
+  round("if({q} > 1, “many {q} [x]”, “one”)", "if([Qty] > 1, “many {q} [x]”, “one”)");
+  round("{w} & \"a “b” c\"", "[The “big” one] & \"a “b” c\"");
+  expect(refsOf("“{q}” & {w}")).toEqual([{ link: null, column: "w" }]);
+
+  expect(one("“a”")).toBe("a");
+  expect(one("“a“ & “b\" & ”c”")).toBe("abc"); // Any of the three ends it: what comes out depends on where the caret was.
+  expect(one("empty(“”)")).toBe(true);
+  expect(one("“say ””hi”””")).toBe("say ”hi”"); // Written twice it is the mark itself, as with straight ones.
+  expect(one('"a “b” c"')).toBe("a “b” c");
+  expect(one('"“"')).toBe("“");
+  expect(fromNames(pages, "j", "“open")).toEqual({ error: "A “ is not closed" });
+  expect(fromNames(pages, "j", '"open”')).toEqual({ error: 'A " is not closed' });
+  expect(fromNames(pages, "j", "‘a’")).toEqual({ error: "‘ is not expected here" });
+});
+
 test("the columns a stored formula uses are read from its tokens, also when it cannot be read", () => {
   expect(refsOf('{a} + "x{b}" + {c}.{d} + sum({e}.{f}) + (')).toEqual([
     { link: null, column: "a" },

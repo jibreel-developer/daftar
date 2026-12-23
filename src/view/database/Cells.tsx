@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Choice, Column, Page } from "../../api.ts";
+import type { Result } from "../../formula.ts";
+import { cn } from "../cn.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { isIme } from "../ime.ts";
-import { followLink, livePage, renamePage, setCell, titleOf, toast } from "../store.ts";
+import { followLink, livePage, renamePage, setCell, titleOf, toast, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -14,7 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/menu.tsx";
-import { cellOf, dayText, iso, numberText, readNumber } from "./data.ts";
+import { cellOf, dayText, iso, numberText, readNumber, resultOf, resultText } from "./data.ts";
 
 export const TYPES: Record<Column["type"], [name: string, icon: IconName]> = {
   title: ["Name", "text"],
@@ -26,10 +28,8 @@ export const TYPES: Record<Column["type"], [name: string, icon: IconName]> = {
   checkbox: ["Checkbox", "check"],
   url: ["URL", "link"],
   relation: ["Link to database", "out"],
-  formula: ["Formula", "num"],
+  formula: ["Formula", "code"],
 };
-/** Links and formulas are not offered in the Type menu yet: nothing can make or show them so far. */
-export const isWorkedOut = (type: Column["type"]) => type === "relation" || type === "formula";
 
 export const Pill = ({ choice }: { choice: Choice }) => (
   <span className="pill" data-c={choice.colour}>
@@ -39,7 +39,8 @@ export const Pill = ({ choice }: { choice: Choice }) => (
 
 /** Where a cell is: a table row ("t") or the property list on a row page ("p"). The list shows "Empty". */
 type Area = "t" | "p";
-type Props = { row: Page; column: Column; area: Area };
+/** `result`: what a Formula column shows. */
+type Props = { row: Page; column: Column; area: Area; result?: Result | undefined };
 
 const Empty = ({ area }: Props) => (area === "p" ? <span className="none">Empty</span> : null);
 const labelOf = ({ row, column }: Props) => `${column.name || "Untitled"}, ${titleOf(row)}`;
@@ -137,10 +138,11 @@ export function CellEditor(props: Props) {
         />
       );
     }
-    case "relation":
     case "formula":
-      // Read-only and empty for now. A span keeps the cell's box without a field to type in.
-      return <span className="cell" data-col={column.id} aria-label={label} />;
+      return props.result ? <ResultCell {...props} result={props.result} label={label} /> : null;
+    case "relation":
+      // Empty for now, so it has no name either. A span keeps the cell's box without a field to type in.
+      return <span className="cell" data-col={column.id} />;
     case "checkbox":
       return <Check {...props} checked={value === true} label={label} />;
     case "date":
@@ -194,6 +196,38 @@ export function CellEditor(props: Props) {
       );
     }
   }
+}
+
+/** A formula's result: a field that only reads, so Tab, Enter and copying work as in the cells around it. */
+function ResultCell({ column, area, result, label }: Props & { result: Result; label: string }) {
+  const text = resultText(result);
+  const field = (
+    <input
+      className={cn("cell", result.kind === "error" && "wrong")}
+      data-col={column.id}
+      aria-label={`${label}: ${[text || "empty", result.note].filter(Boolean).join(", ")}`}
+      title={[text, result.note].filter(Boolean).join(", ") || undefined}
+      readOnly
+      value={text}
+      placeholder={area === "p" ? "Empty" : ""}
+      onKeyDown={keys(text)}
+    />
+  );
+  if (!result.note) return field;
+  // The list has room for the words; a table cell shows a mark, and the words are in its name and title.
+  return area === "p" ? (
+    <>
+      {field}
+      <p className="note" aria-hidden="true">
+        {result.note}
+      </p>
+    </>
+  ) : (
+    <span className="noted">
+      <Icon name="info" />
+      {field}
+    </span>
+  );
 }
 
 function Check({ row, column, checked, label }: Props & { checked: boolean; label: string }) {
@@ -264,6 +298,8 @@ function DateCell(props: Props & { day: string | null; label: string }) {
 
 /** A row's properties, above its text on its own page and in the side panel. */
 export function PropList({ row, columns }: { row: Page; columns: readonly Column[] }) {
+  const pages = useStore((state) => state.pages);
+  const today = useStore((state) => state.today);
   const shown = columns.filter((column) => column.type !== "title");
   if (shown.length === 0) return null;
   return (
@@ -275,7 +311,7 @@ export function PropList({ row, columns }: { row: Page; columns: readonly Column
             <span className="cut">{column.name || "Untitled"}</span>
           </dt>
           <dd>
-            <CellEditor row={row} column={column} area="p" />
+            <CellEditor row={row} column={column} area="p" result={column.type === "formula" ? resultOf(pages, row, column, today) : undefined} />
           </dd>
         </div>
       ))}

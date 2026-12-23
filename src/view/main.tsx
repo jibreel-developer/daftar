@@ -6,7 +6,7 @@ import { getState, runCommand, sidebarShown, start, toggleSidebar } from "./stor
 // The default menu offers Reload, which would drop unsaved text, and opening links in this window.
 document.addEventListener("contextmenu", (event) => {
   const at = event.target as HTMLElement;
-  if (at.closest("a") || !(at.isContentEditable || at.closest("input:not([type=checkbox])"))) event.preventDefault();
+  if (at.closest("a") || !(at.isContentEditable || at.closest("input:not([type=checkbox]), textarea"))) event.preventDefault();
 });
 // Nothing may navigate this window: not a link, not a file dropped on it.
 for (const type of ["click", "auxclick"])

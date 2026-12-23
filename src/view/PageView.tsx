@@ -140,7 +140,8 @@ export function PageView({ inert }: { inert: boolean }) {
 
 function RowPanel({ row, database, open, inert }: { row: Page; database: Page; open: OpenPage; inert: boolean }) {
   const pages = useStore((state) => state.pages);
-  const rows = rowsInView(pages, database);
+  const today = useStore((state) => state.today);
+  const rows = rowsInView(pages, database, today);
   const at = rows.findIndex((each) => each.id === row.id);
   const step = (by: number) => {
     const next = rows[at + by];

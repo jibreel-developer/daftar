@@ -1997,6 +1997,143 @@
   .ev.cur {
     box-shadow: 0 0 0 2px var(--accent);
   }
+  /* A formula's result. The mark says that linked rows were empty; its words are in the field's name and title. */
+  .wrong {
+    color: var(--danger);
+  }
+  .noted {
+    position: relative;
+    display: flex;
+  }
+  .noted > svg {
+    position: absolute;
+    top: 50%;
+    right: 10px;
+    translate: 0 -50%;
+    pointer-events: none;
+  }
+  .num .noted > svg {
+    right: auto;
+    left: 10px;
+  }
+  :is(.noted > svg, .card .m .cut svg) {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+  }
+  .noted .cell {
+    padding-right: 30px;
+  }
+  .num .noted .cell {
+    padding-right: 10px;
+    padding-left: 30px;
+  }
+  .props .note {
+    padding: 0 8px 6px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  /* A long message gets a line of its own, so that it does not take the room of the value beside it. */
+  .card .m > span:has(> .wrong) {
+    grid-column: 1 / -1;
+  }
+  .card .m .cut svg {
+    display: inline;
+    margin-left: 4px;
+    vertical-align: -2px;
+  }
+  /* Refused, but the keys still reach it: it looks like `data-disabled`, with a focus ring that is not dimmed. */
+  .mi[aria-disabled="true"]:not([data-disabled]) {
+    background: none;
+  }
+  .mi[aria-disabled="true"]:not([data-disabled]) > * {
+    opacity: 0.45;
+  }
+  /* Why, under it. It wraps in the width the items give the menu. */
+  .gl.why {
+    width: 0;
+    min-width: 100%;
+  }
+  /* The formula editor. In a low window the field and the buttons under it give way and scroll; the line and Save always show. */
+  .pop.fx {
+    display: flex;
+    flex-direction: column;
+    width: 360px;
+    max-width: calc(100vw - 16px);
+    max-height: min(480px, var(--radix-popper-available-height, 480px));
+  }
+  .fx > * {
+    flex: none;
+  }
+  .pop.fx textarea {
+    field-sizing: content; /* Grows with a long formula; where it is not known, three lines that scroll. */
+    flex: 0 1 auto;
+    min-height: 54px;
+    max-height: 154px;
+    margin: 4px 4px 0;
+    padding: 6px 8px;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    background: var(--bg);
+    font-size: 14px;
+    line-height: 20px;
+    resize: none;
+    overflow-wrap: anywhere;
+  }
+  .pop.fx textarea:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .pop.fx textarea[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+  .fx .line {
+    min-height: 40px; /* Two lines, so that the buttons under it do not jump while typing. */
+    margin: 6px 8px 0;
+    max-height: 80px; /* Four lines, then it scrolls. */
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+  }
+  .fx .line[tabindex] {
+    overflow: auto;
+  }
+  .fx .line.wrong {
+    color: var(--danger);
+  }
+  .fx .ins {
+    flex: 0 1 auto;
+    min-height: 56px;
+    overflow: auto;
+  }
+  .fx [role="group"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 8px 6px;
+  }
+  .fx [role="group"] .gl {
+    width: 100%;
+    padding-inline: 0;
+  }
+  .fx [role="group"] .btn {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 13px;
+    font-weight: 500;
+    max-width: 100%;
+  }
+  .fx .end {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 8px 4px 4px;
+    border-top: 1px solid var(--line);
+  }
+  .fx .btn:disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
   .choices ul {
     display: flex;
     flex-direction: column;

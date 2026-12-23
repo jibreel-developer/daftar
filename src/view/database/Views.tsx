@@ -1,8 +1,9 @@
 import { memo, useMemo, useRef, useState } from "react";
-import type { Cell, Choice, Column, DatabaseSchema, Page } from "../../api.ts";
+import type { Cell, Choice, Column, DatabaseSchema, Page, Tab } from "../../api.ts";
+import type { Result } from "../../formula.ts";
 import { cn } from "../cn.ts";
 import { Icon } from "../icons.tsx";
-import { editSchema, livePage, newRow, openRow, setCell, titleOf, trashPage, useStore } from "../store.ts";
+import { editSchema, getState, livePage, newRow, openRow, setCell, titleOf, trashPage, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -16,7 +17,7 @@ import {
 } from "../ui/menu.tsx";
 import { Pill } from "./Cells.tsx";
 import type { View } from "./Database.tsx";
-import { byColumn, cellOf, dayText, filtersOf, iso, numberText, schemaOf } from "./data.ts";
+import { byColumn, cellOf, dayText, filtersOf, iso, numberText, resultsOf, resultText, sameResults, schemaOf } from "./data.ts";
 
 /** `cleared` empties Search rows, which a new row would not match. */
 type Props = {
@@ -27,15 +28,24 @@ type Props = {
 };
 const useCurrent = () => useStore((state) => (state.panel && !state.narrow ? state.open?.id : null));
 
+/** Changes one tab's settings as saved when the change gets its turn. */
+export const editTab = (database: string, view: View, change: (tab: Tab) => Partial<Tab>) =>
+  editSchema(database, (now) => ({ ...now, tabs: { ...now.tabs, [view]: { ...now.tabs[view], ...change(now.tabs[view]) } } }));
+
 /**
  * Adds a row the tab still shows: each filtered column takes its first ticked value.
- * `set` wins over the filter. Its id, or null.
+ * A formula's value cannot be given, so its filter is cleared. `set` wins over the filter. Its id, or null.
  */
 export const addRow = async (database: string, view: View, set: Record<string, Cell> = {}) => {
   const schema = schemaOf(livePage(database));
   const values: Record<string, Cell> = {};
+  const formulas: string[] = [];
   if (schema && schema !== "unreadable")
-    for (const [column, ticked] of filtersOf(schema, schema.tabs[view])) values[column.id] = column.type === "multi" ? [ticked[0] as string] : ticked[0]!;
+    for (const [column, ticked] of filtersOf(getState().pages, database, schema, schema.tabs[view])) {
+      if (column.type === "formula") formulas.push(column.id);
+      else values[column.id] = column.type === "multi" ? [ticked[0] as string] : ticked[0]!;
+    }
+  if (formulas.length) await editTab(database, view, (now) => ({ filter: Object.fromEntries(Object.entries(now.filter).filter(([id]) => !formulas.includes(id))) }));
   const row = await newRow(database);
   if (row) for (const [column, value] of Object.entries({ ...values, ...set })) void setCell(row, column, value);
   return row;
@@ -74,6 +84,8 @@ export function Board({ database, schema, rows, cleared }: Props) {
   const tab = schema.tabs.board;
   const column = byColumn(schema, tab, "select");
   const current = useCurrent();
+  const pages = useStore((state) => state.pages);
+  const today = useStore((state) => state.today);
   // Cards show the first 3 filled values of these.
   const shown = useMemo(() => schema.columns.filter((each) => each.type !== "title" && each.id !== column?.id), [schema.columns, column]);
   const lanes = useMemo(() => {
@@ -135,6 +147,8 @@ export function Board({ database, schema, rows, cleared }: Props) {
             rows={lanes.get(id) ?? []}
             shown={shown}
             current={current}
+            pages={pages}
+            today={today}
           />
         ))}
       </div>
@@ -151,11 +165,14 @@ function Lane(props: {
   rows: readonly Page[];
   shown: readonly Column[];
   current: string | null | undefined;
+  pages: readonly Page[];
+  today: string;
 }) {
-  const { database, column, choice, empty, rows, shown, current, cleared } = props;
+  const { database, column, choice, empty, rows, shown, current, cleared, pages, today } = props;
   const [over, setOver] = useState(false);
   const label = choice?.label ?? empty;
   const value = choice?.id ?? null;
+  const formulas = shown.filter((each) => each.type === "formula");
   return (
     <section
       className={cn("lane", over && "over")}
@@ -186,7 +203,7 @@ function Lane(props: {
         <span>{rows.length}</span>
       </h2>
       {rows.map((row) => (
-        <Card key={row.id} row={row} column={column} shown={shown} current={row.id === current} />
+        <Card key={row.id} row={row} column={column} shown={shown} results={resultsOf(pages, row, formulas, today)} current={row.id === current} />
       ))}
       <button type="button" className="new" aria-label={`New in ${label}`} onClick={() => void addWith(database, "board", column.id, value, cleared)}>
         <Icon name="plus" />
@@ -196,13 +213,34 @@ function Lane(props: {
   );
 }
 
+/** This year goes without saying. */
+const shortDay = (text: string) => text.replace(` ${new Date().getFullYear()}`, "");
+/** Like the typed values: an empty result and a No are left out, a Yes shows the column's name. */
+const shownResult = (column: Column, result: Result) => {
+  if (result.kind === "empty" || (result.kind === "bool" && !result.yes)) return null;
+  const text = resultText(result);
+  const words = result.kind === "bool" ? column.name || "Untitled" : result.kind === "date" ? shortDay(text) : text;
+  if (result.kind !== "error" && !result.note) return words;
+  return (
+    <span className={cn("cut", result.kind === "error" && "wrong")} title={result.note ? `${text}, ${result.note}` : text}>
+      {words}
+      {result.note && (
+        <>
+          <Icon name="info" />
+          <span className="sr-only">, {result.note}</span>
+        </>
+      )}
+    </span>
+  );
+};
+
 /** What a card shows for one value, or null when it is empty. */
-const shownValue = (row: Page, column: Column) => {
+const shownValue = (row: Page, column: Column, result: Result | undefined) => {
+  if (result) return shownResult(column, result);
   const value = cellOf(row, column);
   if (value === null || value === "" || value === false || (Array.isArray(value) && value.length === 0)) return null;
   switch (column.type) {
     case "relation":
-    case "formula":
       return null; // Not shown on cards yet.
     case "select":
     case "multi": {
@@ -211,7 +249,7 @@ const shownValue = (row: Page, column: Column) => {
       return chosen.length ? chosen.map((choice) => <Pill key={choice.id} choice={choice} />) : null;
     }
     case "date":
-      return dayText(value as string).replace(` ${new Date().getFullYear()}`, ""); // As d.html: this year goes without saying.
+      return shortDay(dayText(value as string));
     case "number":
       return numberText(value as number, column);
     case "checkbox":
@@ -221,13 +259,14 @@ const shownValue = (row: Page, column: Column) => {
   }
 };
 
-/** Each edit brings a whole new page list; a card draws again only when its own values or the columns changed. */
+/** Each edit brings a whole new page list; a card draws again only when its own values, its results or the columns changed. */
 const Card = memo(
-  function Card({ row, column, shown, current }: { row: Page; column: Column; shown: readonly Column[]; current: boolean }) {
+  function Card({ row, column, shown, results, current }: { row: Page; column: Column; shown: readonly Column[]; results: readonly Result[]; current: boolean }) {
     const name = titleOf(row);
     const values = [];
+    let formulas = 0;
     for (const each of shown) {
-      const value = shownValue(row, each);
+      const value = shownValue(row, each, each.type === "formula" ? results[formulas++] : undefined);
       if (value !== null) values.push(<span key={each.id}>{value}</span>);
       if (values.length === 3) break;
     }
@@ -297,7 +336,7 @@ const Card = memo(
       </article>
     );
   },
-  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.column === b.column && a.shown === b.shown && a.current === b.current,
+  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.column === b.column && a.shown === b.shown && a.current === b.current && sameResults(a.results, b.results),
 );
 
 /* ---------- calendar ---------- */
