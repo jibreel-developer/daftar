@@ -43,11 +43,17 @@ export type Choice = typeof Choice.Type;
 export const Column = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
-  type: Schema.Literals(["title", "text", "number", "select", "multi", "date", "checkbox", "url"]),
-  /** Number columns. Rupees shows ₹ with Indian grouping. */
+  type: Schema.Literals(["title", "text", "number", "select", "multi", "date", "checkbox", "url", "relation", "formula"]),
+  /** Number and Formula columns. Rupees shows ₹ with Indian grouping. */
   format: Schema.optionalKey(Schema.Literals(["plain", "rupees"])),
   /** Select and Multi-select columns. Kept through a change of type, so changing back finds them. */
   choices: Schema.optionalKey(Schema.Array(Choice)),
+  /** Link ("relation") columns: the database whose rows are linked. The value in `props` is an array of row ids. */
+  target: Schema.optionalKey(Schema.String),
+  /** Link columns: the name of the other side, which is worked out and never stored. Null hides it there. */
+  back: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Formula columns: the formula with columns by id, `{id}` and `{id}.{id}`. Nothing is stored in `props`. */
+  formula: Schema.optionalKey(Schema.String),
 });
 export type Column = typeof Column.Type;
 export const Tab = Schema.Struct({
@@ -152,6 +158,16 @@ export const Api = RpcGroup.make(
   /** One cell of a row. The Name column is the title: change it with updatePage. */
   Rpc.make("setCell", {
     payload: { ...onPage, column: Schema.String, value: Cell },
+    success: Pages,
+    error: EngineError,
+  }),
+
+  /**
+   * Adds (`on`) or removes one link. `row` is on the main side, the one whose `column` holds the links;
+   * `other` is the linked row. The rest of the list is left as it is.
+   */
+  Rpc.make("setLink", {
+    payload: { folder: Schema.String, row: Schema.String, column: Schema.String, other: Schema.String, on: Schema.Boolean },
     success: Pages,
     error: EngineError,
   }),

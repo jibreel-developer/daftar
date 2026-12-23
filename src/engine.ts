@@ -134,6 +134,8 @@ export const handlers = (host: Host) =>
           inNotebook("Cannot change the database", folder, (notes) => notes.setSchema(id, schema)),
         setCell: ({ folder, id, column, value }) =>
           inNotebook("Cannot change the row", folder, (notes) => notes.setCell(id, column, value)),
+        setLink: ({ folder, row, column, other, on }) =>
+          inNotebook("Cannot change the link", folder, (notes) => notes.setLink(row, column, other, on)),
         search: ({ folder, query }) => inNotebook("Cannot search", folder, (notes) => notes.search(query)),
 
         openLink: ({ url }) =>

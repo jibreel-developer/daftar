@@ -25,7 +25,11 @@ export const TYPES: Record<Column["type"], [name: string, icon: IconName]> = {
   date: ["Date", "cal"],
   checkbox: ["Checkbox", "check"],
   url: ["URL", "link"],
+  relation: ["Link to database", "out"],
+  formula: ["Formula", "num"],
 };
+/** Links and formulas are not offered in the Type menu yet: nothing can make or show them so far. */
+export const isWorkedOut = (type: Column["type"]) => type === "relation" || type === "formula";
 
 export const Pill = ({ choice }: { choice: Choice }) => (
   <span className="pill" data-c={choice.colour}>
@@ -133,6 +137,10 @@ export function CellEditor(props: Props) {
         />
       );
     }
+    case "relation":
+    case "formula":
+      // Read-only and empty for now. A span keeps the cell's box without a field to type in.
+      return <span className="cell" data-col={column.id} aria-label={label} />;
     case "checkbox":
       return <Check {...props} checked={value === true} label={label} />;
     case "date":

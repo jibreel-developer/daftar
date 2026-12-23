@@ -140,7 +140,26 @@ export const readProps = (text: string | null | undefined): Json => {
   const values = text == null ? undefined : readJson(text)?.values;
   return typeof values === "object" && values !== null && !Array.isArray(values) ? (values as Json) : {};
 };
+/** False for values this app cannot read: a newer format, or text that is not whole. `readProps` shows those as empty, which must never be saved back. */
+export const canReadProps = (text: string) => {
+  const values = readJson(text)?.values;
+  return typeof values === "object" && values !== null && !Array.isArray(values);
+};
 export const writeProps = (values: Json) => JSON.stringify({ v: JSON_FORMAT, values });
+
+// Every edit sends a fresh page list, so parsed JSON is kept by its text: unchanged rows parse once.
+// ponytail: cleared when it grows, not LRU; fine for a few thousand rows.
+const values = new Map<string, Json>();
+/** `readProps` of a row, kept by its text. Never change what it returns. */
+export const valuesOf = (page: PageNode): Json => {
+  const text = page.props ?? "";
+  let found = values.get(text);
+  if (!found) {
+    if (values.size > 20_000) values.clear();
+    values.set(text, (found = readProps(text)));
+  }
+  return found;
+};
 
 /** Why a schema cannot be used, or null when it can. */
 export const schemaProblem = ({ columns }: DatabaseSchema) => {
@@ -148,6 +167,11 @@ export const schemaProblem = ({ columns }: DatabaseSchema) => {
   if (new Set(columns.map((column) => column.id)).size !== columns.length) return "two columns have the same id.";
   for (const { choices = [] } of columns)
     if (new Set(choices.map((choice) => choice.id)).size !== choices.length) return "two choices have the same id.";
+  // Only that the keys are there. What a formula says is checked when it is worked out, so no text can make a database unreadable.
+  for (const column of columns) {
+    if (column.type === "relation" && (column.target === undefined || column.back === undefined)) return "a link column needs its database.";
+    if (column.type === "formula" && column.formula === undefined) return "a formula column needs its formula.";
+  }
   return null;
 };
 const decodeSchema = Schema.decodeUnknownOption(DatabaseSchema);
@@ -160,6 +184,19 @@ export const readSchema = (text: string | null | undefined): DatabaseSchema | nu
   return schema && schemaProblem(schema) === null ? schema : "unreadable";
 };
 export const writeSchema = (schema: DatabaseSchema) => JSON.stringify({ ...schema, v: JSON_FORMAT });
+
+const schemas = new Map<string, DatabaseSchema | "unreadable">();
+/** `readSchema` of a page, kept by its text: the same object for the same text, so it can be compared by reference. */
+export const schemaOf = (page: PageNode | null | undefined) => {
+  const text = page?.schema;
+  if (text == null) return null;
+  let found = schemas.get(text);
+  if (found === undefined) {
+    if (schemas.size > 200) schemas.clear();
+    schemas.set(text, (found = readSchema(text) as DatabaseSchema | "unreadable"));
+  }
+  return found;
+};
 
 const id = () => crypto.randomUUID();
 const tab = () => ({ filter: {}, sort: null, by: null });
@@ -204,12 +241,18 @@ export const fits = (value: unknown, column: Column): value is Exclude<Cell, nul
       return hasChoice(column, value);
     case "multi":
       return Array.isArray(value) && value.every((each) => hasChoice(column, each));
+    case "relation":
+      // Row ids. Whether each row is still there is asked when the links are read.
+      return Array.isArray(value) && value.every((each) => typeof each === "string");
+    case "formula":
+      return false; // Worked out, never stored.
   }
 };
 
 /** A value as words: choice labels for Select columns. None for a Checkbox, or a value that does not fit. */
 export const wordsOf = (value: unknown, column: Column): string[] => {
-  if (!fits(value, column) || typeof value === "boolean") return [];
+  // Links are row ids, not words, so search leaves them out.
+  if (column.type === "relation" || !fits(value, column) || typeof value === "boolean") return [];
   const ids = column.type === "select" ? [value] : column.type === "multi" ? (value as string[]) : null;
   if (ids) return ids.flatMap((each) => column.choices!.filter((choice) => choice.id === each).map((choice) => choice.label));
   return [String(value)].filter((word) => word.trim() !== "");
@@ -230,15 +273,20 @@ export const addChoices = (column: Column, words: Iterable<string>): Column => {
   return { ...column, choices };
 };
 
+/** Links and formulas: their values are never typed in, and never turn into another type. */
+const isWorkedOut = (column: Column) => column.type === "relation" || column.type === "formula";
+
 /** A value written under `from`, as it fits `to`; undefined when it does not. `to` needs its choices already. */
 export const convert = (value: unknown, from: Column, to: Column): Exclude<Cell, null> | undefined => {
-  if (!fits(value, from)) return undefined;
+  if (isWorkedOut(from) || isWorkedOut(to) || !fits(value, from)) return undefined;
   if (from.type === to.type && fits(value, to)) return value;
   const words = wordsOf(value, from);
   const [only] = words.length === 1 ? words : [];
   switch (to.type) {
     case "title":
     case "checkbox":
+    case "relation":
+    case "formula":
       return undefined;
     case "text":
     case "url":

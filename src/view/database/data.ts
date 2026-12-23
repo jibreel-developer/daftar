@@ -1,32 +1,9 @@
 import type { Cell, Column, DatabaseSchema, Page, Tab } from "../../api.ts";
-import { fits, readProps, readSchema, rowsOf } from "../../pages.ts";
+import { dayText, numberText, readNumber, total } from "../../formula.ts";
+import { fits, rowsOf, schemaOf, valuesOf } from "../../pages.ts";
 
-// Every edit sends a fresh page list, so parsed JSON is kept by its text: unchanged rows parse once.
-// ponytail: cleared when it grows, not LRU; fine for a few thousand rows.
-const schemas = new Map<string, DatabaseSchema | "unreadable" | null>();
-const values = new Map<string, Record<string, unknown>>();
-
-/** Null: not a database. Same object for the same text, so it can be compared by reference. */
-export const schemaOf = (page: Page | null | undefined) => {
-  const text = page?.schema;
-  if (text == null) return null;
-  let found = schemas.get(text);
-  if (found === undefined) {
-    if (schemas.size > 200) schemas.clear();
-    schemas.set(text, (found = readSchema(text)));
-  }
-  return found;
-};
-
-export const valuesOf = (page: Page) => {
-  const text = page.props ?? "";
-  let found = values.get(text);
-  if (!found) {
-    if (values.size > 20_000) values.clear();
-    values.set(text, (found = readProps(text)));
-  }
-  return found;
-};
+// Shared with the engine and the formulas, so a number reads the same wherever it is shown.
+export { dayText, numberText, readNumber, schemaOf, total, valuesOf };
 
 /** A row's value in a column; a value that does not fit reads as empty. */
 export const cellOf = (page: Page, column: Column): Cell => {
@@ -35,29 +12,16 @@ export const cellOf = (page: Page, column: Column): Cell => {
   return fits(value, column) ? value : null;
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "2026-12-20" → "20 Dec 2026". */
 /** A local day as YYYY-MM-DD. */
 export const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-export const dayText = (day: string) => `${+day.slice(8)} ${MONTHS[+day.slice(5, 7) - 1]} ${day.slice(0, 4)}`;
-
-const indian = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
-const plain = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 10, useGrouping: false });
-export const numberText = (value: number, column: Column) =>
-  column.format === "rupees" ? `₹${indian.format(value)}` : plain.format(value);
-
-/** What a typed number means; NaN when it is not one. Empty → null. */
-export const readNumber = (text: string) => {
-  const bare = text.replace(/[₹,\s]/g, "");
-  return bare === "" ? null : Number(bare);
-};
 
 /** A tab setting that names a column that is gone counts as none. */
 export const columnIn = (schema: DatabaseSchema, id: string | null | undefined) =>
   schema.columns.find((column) => column.id === id) ?? null;
 
 const order = (value: Cell, column: Column): string | number | null => {
-  if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) return null;
+  // Links hold row ids, which are no order to sort by.
+  if (value === null || value === "" || column.type === "relation" || (Array.isArray(value) && value.length === 0)) return null;
   if (column.type === "select" || column.type === "multi") {
     const first = Array.isArray(value) ? value[0] : value;
     return column.choices!.findIndex((choice) => choice.id === first);

@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Effect } from "effect";
 import { Reactivity } from "effect/reactivity";
-import { type Cell, type DatabaseSchema, EngineError, type Hit, type Page } from "./api.ts";
+import { type Cell, type Column as DataColumn, type DatabaseSchema, EngineError, type Hit, type Page } from "./api.ts";
+import { MAX_LENGTH, refsOf } from "./formula.ts";
+import { columnsOf, databasesOf } from "./links.ts";
 import {
-  addChoices, ancestorsOf, childrenOf, convert, COVERS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
+  addChoices, ancestorsOf, canReadProps, childrenOf, convert, COVERS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
   pageById, readProps, readSchema, schemaProblem, wordsOf, writeProps, writeSchema,
 } from "./pages.ts";
 import { EMPTY_DOC, findIn, foldQuery, pageText, plainText, propsText } from "./text.ts";
@@ -397,12 +399,47 @@ export const openNotebook = (folder: string) =>
         const { columns } = yield* databaseOf(database);
         const at = columns.find((each) => each.id === column && each.type !== "title");
         if (!at) return yield* refuse("this column no longer exists.");
+        // Also for null: emptying a link cell here would drop the links to rows in the trash with it.
+        if (at.type === "formula") return yield* refuse(`${nameOf(at)} is a formula, so its cells are worked out and cannot be typed in.`);
+        if (at.type === "relation") return yield* refuse(`${nameOf(at)} is a link column: its links are added and removed one at a time.`);
         if (value !== null && !fits(value, at)) return yield* refuse(`this value does not fit the column ${at.name}.`);
         const values = { ...readProps(page.props), [column]: value };
         if (value === null) delete values[column];
         const { doc } = (yield* sql<{ doc: string }>`SELECT doc FROM page WHERE id = ${id}`)[0]!;
         yield* sql`UPDATE page SET props = ${writeProps(values)}, text = ${pageText(docText(doc), propsText(values, columns))},
           updated_at = ${Date.now()} WHERE id = ${id}`;
+      });
+
+    /**
+     * Adds or removes one link, on the main side: `row` holds the list, `other` is the linked row.
+     * Only that one id changes, so links to rows in the trash and ids this app does not know stay as they are.
+     */
+    const setLink = (row: string, column: string, other: string, on: boolean) =>
+      Effect.gen(function* () {
+        // Removing also works on a row in the trash, as the other side still lists that link with Remove.
+        const { pages, page } = yield* (on ? findAlive(row) : find(row));
+        const database = pageById(pages, page.parent);
+        if (page.props == null || !database) return yield* refuse("this page is not a row of a database.");
+        if (!isAlive(pages, database)) return yield* refuse("this database is in the trash.");
+        const at = (yield* databaseOf(database)).columns.find((each) => each.id === column && each.type === "relation");
+        if (!at) return yield* refuse("this link column no longer exists.");
+        if (on) {
+          // Taking a link away asks nothing of the other row: it may be in the trash, gone, or no longer a row.
+          const linked = pages.find((each) => each.id === other);
+          if (!linked) return yield* refuse("the row to link no longer exists.");
+          if (!isAlive(pages, linked)) return yield* refuse("the row to link is in the trash.");
+          if (linked.parent !== at.target || linked.props == null) return yield* refuse(`this row is not in the database that ${nameOf(at)} links to.`);
+        }
+        // Writing would replace values that only look empty because this app cannot read them.
+        if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are.");
+        const values = readProps(page.props);
+        const stored = values[column] ?? [];
+        if (!isIdList(stored)) return yield* refuse(`the links of ${nameOf(at)} in this row cannot be read, so they were left as they are.`);
+        if (stored.includes(other) === on) return; // Already so: nothing is written, not even the time.
+        const next = on ? [...stored, other] : stored.filter((each) => each !== other);
+        const { [column]: _, ...rest } = values;
+        // The search text stays: links are not part of it.
+        yield* sql`UPDATE page SET props = ${writeProps(next.length > 0 ? { ...values, [column]: next } : rest)}, updated_at = ${Date.now()} WHERE id = ${row}`;
       });
 
     /**
@@ -414,10 +451,14 @@ export const openNotebook = (folder: string) =>
       Effect.gen(function* () {
         const problem = schemaProblem(next);
         if (problem) return yield* refuse(problem);
-        const before = yield* databaseOf((yield* findAlive(id)).page);
+        const { pages, page } = yield* findAlive(id);
+        const before = yield* databaseOf(page);
         // One query for the whole database, 2,000 rows included.
         const rows = yield* sql<{ id: string; doc: string; props: string }>`SELECT id, doc, props FROM page WHERE parent = ${id} AND props IS NOT NULL`;
         const values = rows.map((row) => readProps(row.props));
+        // Everything that could lose data is refused here, before the first write.
+        const unsafe = columnProblem(pages, page, before, next, values);
+        if (unsafe) return yield* refuse(unsafe);
         const retyped = new Map<string, { from: DatabaseSchema["columns"][number]; to: DatabaseSchema["columns"][number] }>();
         const columns = next.columns.map((to) => {
           const from = before.columns.find((each) => each.id === to.id);
@@ -502,6 +543,7 @@ export const openNotebook = (folder: string) =>
       createDatabase: (id: string, parent: string | null) => thenList(createDatabase(id, parent)),
       setSchema: (...args: Parameters<typeof setSchema>) => thenList(setSchema(...args)),
       setCell: (...args: Parameters<typeof setCell>) => thenList(setCell(...args)),
+      setLink: (...args: Parameters<typeof setLink>) => thenList(setLink(...args)),
       trash: (id: string) => thenList(trash(id)),
       restore: (id: string) => thenList(restore(id)),
       remove: (id: string) => thenList(remove(id)),
@@ -514,6 +556,93 @@ export type Notebook = Effect.Success<ReturnType<typeof openNotebook>>;
 const valuesText = (pages: readonly Page[], page: Page) => {
   const schema = page.props == null ? null : readSchema(pageById(pages, page.parent)?.schema);
   return schema === null || schema === "unreadable" ? "" : propsText(readProps(page.props), schema.columns);
+};
+
+const nameOf = (column: DataColumn) => column.name || "Untitled";
+const isIdList = (value: unknown): value is string[] => Array.isArray(value) && value.every((each) => typeof each === "string");
+const isWorkedOut = (column: DataColumn) => column.type === "relation" || column.type === "formula";
+const kindOf = (column: DataColumn) => (column.type === "relation" ? "link" : "formula");
+
+/**
+ * Whether a column of this kind could have stored this value. By its shape only, not `fits`: a deleted
+ * Select may hold a choice that is gone by now, and its Undo must still work. Lists get one more look,
+ * as choice ids and row ids are both lists of text.
+ */
+const couldHold = (pages: readonly Page[], column: DataColumn, value: unknown) => {
+  switch (column.type) {
+    case "text":
+    case "url":
+    case "date":
+    case "select":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number";
+    case "checkbox":
+      return typeof value === "boolean";
+    case "multi":
+      return isIdList(value) && !value.some((id) => pageById(pages, id)); // Not a list of links.
+    case "relation":
+      // Not links into another database. A row that a restore moved to the top level is fine, as is one that is gone.
+      return isIdList(value) && !value.some((id) => {
+        const home = pageById(pages, pageById(pages, id)?.parent ?? null);
+        return home?.schema != null && home.id !== column.target;
+      });
+    case "title":
+    case "formula":
+      return false; // Neither stores anything.
+  }
+};
+
+/**
+ * Why `next` must not replace a database's columns, or null. Type changes have no undo, so the ones
+ * that would lose links, or blank amounts in a formula somewhere, are refused. `values` are every row's
+ * stored values, rows in the trash included.
+ */
+const columnProblem = (pages: readonly Page[], database: Page, before: DatabaseSchema, next: DatabaseSchema, values: readonly Record<string, unknown>[]) => {
+  const retyped: DataColumn[] = [];
+  for (const to of next.columns) {
+    const from = before.columns.find((each) => each.id === to.id);
+    // Only a formula whose text is new or changed, so an old long one never blocks other edits.
+    if (to.type === "formula" && (to.formula ?? "").length > MAX_LENGTH && to.formula !== from?.formula)
+      return `the formula of ${nameOf(to)} is longer than 2,000 characters.`;
+    if (from?.type === "relation" && to.type === "relation" && from.target !== to.target)
+      return `${nameOf(to)} cannot link to another database. Delete it and add a new link column.`;
+    if (from?.type === to.type) continue;
+
+    // Any stored value counts, also one that does not fit and so does not show.
+    const stored = values.filter((each) => Object.hasOwn(each, to.id)).map((each) => each[to.id]);
+    if (from) {
+      if (isWorkedOut(from)) return `${nameOf(to)} is a ${kindOf(from)} column, which keeps its type. Delete it and add a new column.`;
+      retyped.push(from);
+      if (isWorkedOut(to) && stored.length > 0)
+        return `${nameOf(to)} has values in ${stored.length} ${stored.length === 1 ? "row" : "rows"} (rows in the trash count too), so it cannot become a ${kindOf(to)} column. Add a new column.`;
+    } else {
+      // New, or a deleted column that Undo puts back and that finds its values again. Deleting a column and
+      // adding another kind under its id must not be a way around the refusals above, so what is stored
+      // has to be something a column of this kind could have written.
+      const wrong = stored.filter((value) => !couldHold(pages, to, value)).length;
+      if (wrong > 0) return `${nameOf(to)} has values of another kind in ${wrong} ${wrong === 1 ? "row" : "rows"} (rows in the trash count too). Add a new column.`;
+    }
+    if (to.type !== "relation") continue;
+    if (to.target === database.id) return "a link column links to another database, not to its own.";
+    // A database that is gone is fine: that is Undo of a deleted link column, which then says so in its cells.
+    const target = pageById(pages, to.target ?? null);
+    if (target && target.schema == null) return "a link column links to a database, and this page is not one.";
+  }
+  if (retyped.length === 0) return null;
+  // Formulas are read with the columns as they will be, so one deleted in the same save does not count.
+  const after = pages.map((page) => (page.id === database.id ? { ...page, schema: writeSchema(next) } : page));
+  // Matched on the bare column id, in every database, trash included. A formula whose link column is deleted
+  // right now still names the column, and Undo of that delete must not find the type changed under it.
+  for (const base of databasesOf(after))
+    for (const user of columnsOf(after, base)) {
+      if (user.type !== "formula" || user.from !== undefined) continue;
+      const ids = refsOf(user.formula ?? "").flatMap((ref) => [ref.link, ref.column]);
+      const column = retyped.find((each) => ids.includes(each.id));
+      if (column)
+        return `${nameOf(column)} is used by the formula ${nameOf(user)} in ${pageById(after, base)?.title || "Untitled"}, so its type cannot be changed. Change the formula first.`;
+    }
+  return null;
 };
 
 const oneLine = (title: string) => title.replace(/\s*[\r\n]+\s*/g, " ").trim();

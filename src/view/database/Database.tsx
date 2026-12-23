@@ -19,8 +19,8 @@ import {
   DropdownMenuTrigger,
 } from "../ui/menu.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
-import { CellEditor, Pill, TYPES } from "./Cells.tsx";
-import { byColumn, cellOf, columnIn, filtersOf, numberText, schemaOf, shownRows } from "./data.ts";
+import { CellEditor, isWorkedOut, Pill, TYPES } from "./Cells.tsx";
+import { byColumn, cellOf, columnIn, filtersOf, numberText, schemaOf, shownRows, total } from "./data.ts";
 import { addRow, Board, Calendar } from "./Views.tsx";
 
 export type View = "table" | "board" | "calendar";
@@ -383,7 +383,7 @@ function DbTitle({ page }: { page: Page }) {
   );
 }
 
-const WIDTHS: Record<Column["type"], number> = { title: 0, text: 180, url: 180, number: 128, select: 118, multi: 170, date: 126, checkbox: 96 };
+const WIDTHS: Record<Column["type"], number> = { title: 0, text: 180, url: 180, number: 128, select: 118, multi: 170, date: 126, checkbox: 96, relation: 170, formula: 128 };
 
 function Table({ database, schema, rows, add }: { database: Page; schema: DatabaseSchema; rows: readonly Page[]; add: () => void }) {
   const current = useStore((state) => (state.panel && !state.narrow ? state.open?.id : null));
@@ -429,7 +429,7 @@ function Table({ database, schema, rows, add }: { database: Page; schema: Databa
                 )}
                 {column.type === "number" && (
                   <>
-                    Sum<b>{numberText(rows.reduce((sum, row) => sum + ((cellOf(row, column) as number | null) ?? 0), 0), column)}</b>
+                    Sum<b>{numberText(total(rows.map((row) => cellOf(row, column) as number | null)), column)}</b>
                   </>
                 )}
               </td>
@@ -641,7 +641,7 @@ function Header({ database, schema, column, sort }: { database: string; schema: 
                   <DropdownMenuSubContent aria-label="Type">
                     <DropdownMenuRadioGroup value={column.type} onValueChange={(type) => void retype(type as Column["type"])}>
                       {Object.entries(TYPES)
-                        .filter(([type]) => type !== "title")
+                        .filter(([type]) => type !== "title" && !isWorkedOut(type as Column["type"]))
                         .map(([type, [label, icon]]) => (
                           <DropdownMenuRadioItem key={type} value={type} icon={icon}>
                             {label}

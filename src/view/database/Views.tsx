@@ -201,6 +201,9 @@ const shownValue = (row: Page, column: Column) => {
   const value = cellOf(row, column);
   if (value === null || value === "" || value === false || (Array.isArray(value) && value.length === 0)) return null;
   switch (column.type) {
+    case "relation":
+    case "formula":
+      return null; // Not shown on cards yet.
     case "select":
     case "multi": {
       const ids = Array.isArray(value) ? value : [value];
