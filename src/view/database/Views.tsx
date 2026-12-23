@@ -1,6 +1,7 @@
 import { memo, useMemo, useRef, useState } from "react";
 import type { Cell, Choice, Column, DatabaseSchema, Page, Tab } from "../../api.ts";
 import type { Result } from "../../formula.ts";
+import type { Side } from "../../links.ts";
 import { cn } from "../cn.ts";
 import { Icon } from "../icons.tsx";
 import { editSchema, getState, livePage, newRow, openRow, setCell, titleOf, trashPage, useStore } from "../store.ts";
@@ -15,9 +16,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/menu.tsx";
-import { Pill } from "./Cells.tsx";
+import { LinkNames, Pill } from "./Cells.tsx";
 import type { View } from "./Database.tsx";
-import { byColumn, cellOf, dayText, filtersOf, iso, numberText, resultsOf, resultText, sameResults, schemaOf } from "./data.ts";
+import { byColumn, cellOf, dayText, filtersOf, iso, type Links, linksOf, numberText, resultsOf, resultText, sameLinks, sameResults, schemaOf, shownColumns } from "./data.ts";
 
 /** `cleared` empties Search rows, which a new row would not match. */
 type Props = {
@@ -87,7 +88,8 @@ export function Board({ database, schema, rows, cleared }: Props) {
   const pages = useStore((state) => state.pages);
   const today = useStore((state) => state.today);
   // Cards show the first 3 filled values of these.
-  const shown = useMemo(() => schema.columns.filter((each) => each.type !== "title" && each.id !== column?.id), [schema.columns, column]);
+  const columns = shownColumns(pages, database.id, schema);
+  const shown = useMemo(() => columns.filter((each) => each.type !== "title" && each.id !== column?.id), [columns, column]);
   const lanes = useMemo(() => {
     const by = new Map<string, Page[]>();
     if (!column) return by;
@@ -163,7 +165,7 @@ function Lane(props: {
   choice: Choice | null;
   empty: string;
   rows: readonly Page[];
-  shown: readonly Column[];
+  shown: readonly Side[];
   current: string | null | undefined;
   pages: readonly Page[];
   today: string;
@@ -203,7 +205,7 @@ function Lane(props: {
         <span>{rows.length}</span>
       </h2>
       {rows.map((row) => (
-        <Card key={row.id} row={row} column={column} shown={shown} results={resultsOf(pages, row, formulas, today)} current={row.id === current} />
+        <Card key={row.id} row={row} column={column} shown={shown} results={resultsOf(pages, row, formulas, today)} links={linksOf(pages, row, shown)} current={row.id === current} />
       ))}
       <button type="button" className="new" aria-label={`New in ${label}`} onClick={() => void addWith(database, "board", column.id, value, cleared)}>
         <Icon name="plus" />
@@ -235,13 +237,13 @@ const shownResult = (column: Column, result: Result) => {
 };
 
 /** What a card shows for one value, or null when it is empty. */
-const shownValue = (row: Page, column: Column, result: Result | undefined) => {
+const shownValue = (row: Page, column: Column, result: Result | undefined, links: Links | undefined) => {
   if (result) return shownResult(column, result);
+  // Before the stored value: the other side of a link stores nothing, and ids of rows that are gone are no links.
+  if (links) return links.count > 0 ? <LinkNames links={links} /> : null;
   const value = cellOf(row, column);
   if (value === null || value === "" || value === false || (Array.isArray(value) && value.length === 0)) return null;
   switch (column.type) {
-    case "relation":
-      return null; // Not shown on cards yet.
     case "select":
     case "multi": {
       const ids = Array.isArray(value) ? value : [value];
@@ -259,14 +261,15 @@ const shownValue = (row: Page, column: Column, result: Result | undefined) => {
   }
 };
 
-/** Each edit brings a whole new page list; a card draws again only when its own values, its results or the columns changed. */
+type CardProps = { row: Page; column: Column; shown: readonly Side[]; results: readonly Result[]; links: ReadonlyMap<string, Links>; current: boolean };
+/** Each edit brings a whole new page list; a card draws again only when its own values, its results, its links or the columns changed. */
 const Card = memo(
-  function Card({ row, column, shown, results, current }: { row: Page; column: Column; shown: readonly Column[]; results: readonly Result[]; current: boolean }) {
+  function Card({ row, column, shown, results, links, current }: CardProps) {
     const name = titleOf(row);
     const values = [];
     let formulas = 0;
     for (const each of shown) {
-      const value = shownValue(row, each, each.type === "formula" ? results[formulas++] : undefined);
+      const value = shownValue(row, each, each.type === "formula" ? results[formulas++] : undefined, links.get(each.id));
       if (value !== null) values.push(<span key={each.id}>{value}</span>);
       if (values.length === 3) break;
     }
@@ -336,7 +339,7 @@ const Card = memo(
       </article>
     );
   },
-  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.column === b.column && a.shown === b.shown && a.current === b.current && sameResults(a.results, b.results),
+  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.column === b.column && a.shown === b.shown && a.current === b.current && sameResults(a.results, b.results) && sameLinks(a.links, b.links),
 );
 
 /* ---------- calendar ---------- */

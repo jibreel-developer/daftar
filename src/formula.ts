@@ -5,8 +5,8 @@
  * `[Name]` and `[Link].[Name]`. Nothing here runs text as code: it is read by the small parser below.
  */
 import type { Column, Page } from "./api.ts";
-import { columnOf, columnsOf, databasesOf, isTrashedSide, linkedRows, type Side } from "./links.ts";
-import { fits, isAlive, pageById, schemaOf, valuesOf } from "./pages.ts";
+import { columnOf, columnsOf, databasesOf, isTrashedSide, linkedRows, type Side, targetProblem } from "./links.ts";
+import { fits, pageById, valuesOf } from "./pages.ts";
 
 // ── Exact numbers ────────────────────────────────────────────────────────────
 // Money must not drift: as doubles 1180.10 − 1180 − 0.10 is not 0, so a cleared bill would say Due.
@@ -389,12 +389,20 @@ export const toNames = (pages: readonly Page[], database: string, stored: string
 };
 
 /** The one column with this name, exactly as written. Two with the same name cannot be told apart, so that is refused. */
-const named = (columns: readonly Side[], typed: string): Side => {
+const named = (pages: readonly Page[], database: string, typed: string): Side => {
   const name = typed.normalize("NFC");
   // What `toNames` shows for a column that is gone must never save, even if a column is really called that.
   if (name === GONE) fail(DELETED);
-  const found = columns.filter((column) => nameOf(column).normalize("NFC") === name);
-  if (found.length > 1) fail(`Two columns are called ${name}. Rename one.`);
+  const found = columnsOf(pages, database).filter((column) => nameOf(column).normalize("NFC") === name);
+  if (found.length > 1) {
+    // Without this the user would look for a second column that is nowhere to be seen.
+    const hidden = found.find((column) => column.hidden);
+    const seen = found.filter((column) => !column.hidden).length;
+    if (!hidden || seen > 1) fail(`Two columns are called ${name}. Rename one.`);
+    const titleOf = (id: string) => pageById(pages, id)?.title || "Untitled";
+    const where = `“Show in ${titleOf(database)}” in the menu of the column ${hidden!.back || "Untitled"} in ${titleOf(hidden!.from!)}`;
+    fail(`Two columns are called ${name}. ${seen ? "One is hidden. To see it" : "They are hidden. To see one"}, choose ${where}. Then rename one.`);
+  }
   return found[0] ?? fail(`There is no column called ${name}`);
 };
 
@@ -410,9 +418,9 @@ export const fromNames = (pages: readonly Page[], database: string, typed: strin
   let done = 0;
   try {
     for (const { link, column } of pairs(list)) {
-      const side = link ? named(columnsOf(pages, database), link.text) : null;
+      const side = link ? named(pages, database, link.text) : null;
       if (side && side.type !== "relation") fail(`${nameOf(side)} is not a link`);
-      const found = named(columnsOf(pages, side ? side.target! : database), column.text);
+      const found = named(pages, side ? side.target! : database, column.text);
       for (const [token, id] of link ? ([[link, side!.id], [column, found.id]] as const) : ([[column, found.id]] as const)) {
         stored += `${typed.slice(done, token.from)}{${id.replaceAll("}", "}}")}}`;
         done = token.to;
@@ -551,12 +559,8 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
   const linkOf = (id: string): Side => {
     const side = columnOf(pages, database, id) ?? missing(database, id);
     if (side.type !== "relation") fail(`${nameOf(side)} is not a link`);
-    const target = pageById(pages, side.target ?? null);
-    const schema = schemaOf(target);
-    if (!target || schema === null) fail("The linked database was deleted");
-    else if (!isAlive(pages, target)) fail("The linked database is in the trash");
-    if (schema === "unreadable") fail("The linked database cannot be read");
-    return side;
+    const problem = targetProblem(pages, side.target);
+    return problem === null ? side : fail(problem);
   };
   /** `{link}.{column}`: the link, and how the column is read from a linked row. */
   const across = (node: Node & { op: "ref" }) => {

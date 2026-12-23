@@ -152,6 +152,20 @@ export const withCell = (text: string | null | undefined, column: string, value:
   if (value === null) delete values[column];
   return values;
 };
+/**
+ * A row's values with one link added or taken away, all others kept, also ones that cannot be seen. For the engine
+ * and the view, like `withCell`. Null when the values or the links cannot be read: then nothing may be written.
+ */
+export const withLink = (text: string | null | undefined, column: string, other: string, on: boolean): Json | null => {
+  if (text == null || !canReadProps(text)) return null;
+  const values = readProps(text);
+  const stored = values[column] ?? [];
+  if (!Array.isArray(stored) || !stored.every((each) => typeof each === "string")) return null;
+  if (stored.includes(other) === on) return values;
+  const next = on ? [...stored, other] : stored.filter((each) => each !== other);
+  const { [column]: _, ...rest } = values;
+  return next.length > 0 ? { ...values, [column]: next } : rest;
+};
 
 // Every edit sends a fresh page list, so parsed JSON is kept by its text: unchanged rows parse once.
 // ponytail: cleared when it grows, not LRU; fine for a few thousand rows.

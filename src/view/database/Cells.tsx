@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from "react";
 import type { Choice, Column, Page } from "../../api.ts";
 import type { Result } from "../../formula.ts";
+import { linkedRows, type Side } from "../../links.ts";
 import { cn } from "../cn.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { isIme } from "../ime.ts";
-import { followLink, latestCell, renamePage, setCell, titleOf, toast, useStore } from "../store.ts";
+import { followLink, latestCell, openRow, renamePage, setCell, titleOf, toast, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -16,7 +17,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/menu.tsx";
-import { cellOf, dayText, iso, numberText, readNumber, resultOf, resultText } from "./data.ts";
+import { cellOf, dayText, iso, type Links, linksOf, numberText, readNumber, resultOf, resultText } from "./data.ts";
+import { openLinks } from "./Links.tsx";
 
 export const TYPES: Record<Column["type"], [name: string, icon: IconName]> = {
   title: ["Name", "text"],
@@ -39,8 +41,8 @@ export const Pill = ({ choice }: { choice: Choice }) => (
 
 /** Where a cell is: a table row ("t") or the property list on a row page ("p"). The list shows "Empty". */
 type Area = "t" | "p";
-/** `result`: what a Formula column shows. */
-type Props = { row: Page; column: Column; area: Area; result?: Result | undefined };
+/** `result`: what a Formula column shows. `links`: what a Link column shows. */
+type Props = { row: Page; column: Column; area: Area; result?: Result | undefined; links?: Links | undefined };
 
 const Empty = ({ area }: Props) => (area === "p" ? <span className="none">Empty</span> : null);
 const labelOf = ({ row, column }: Props) => `${column.name || "Untitled"}, ${titleOf(row)}`;
@@ -147,8 +149,7 @@ export function CellEditor(props: Props) {
     case "formula":
       return props.result ? <ResultCell {...props} result={props.result} label={label} /> : null;
     case "relation":
-      // Empty for now, so it has no name either. A span keeps the cell's box without a field to type in.
-      return <span className="cell" data-col={column.id} />;
+      return props.links ? <LinkCell {...props} links={props.links} label={label} /> : null;
     case "checkbox":
       return <Check {...props} checked={value === true} label={label} />;
     case "date":
@@ -237,6 +238,51 @@ function ResultCell({ column, area, result, label }: Props & { result: Result; l
   );
 }
 
+/** How many links have no name in the cell. */
+const moreThan = ({ names, count }: Links) => count - names.length;
+
+/** The names are cut to fit, the number of the others always shows. */
+export const LinkNames = ({ links }: { links: Links }) => (
+  <>
+    <span className="cut">{links.names.join(", ")}</span>
+    {moreThan(links) > 0 && <span> +{moreThan(links)}</span>}
+  </>
+);
+
+/** The names of the linked rows; a press opens the list to choose from. In the property list the names themselves open their rows. */
+function LinkCell({ row, column, area, links, label }: Props & { links: Links; label: string }) {
+  const { names, count, problem } = links;
+  const words = problem ?? (names.join(", ") + (moreThan(links) ? ` +${moreThan(links)} more` : "")); // "+1" as it is seen: a name must hold the words on the button.
+  const pick = {
+    "data-col": column.id,
+    "aria-haspopup": "dialog",
+    onClick: (event: MouseEvent<HTMLButtonElement>) => openLinks({ row: row.id, database: row.parent!, column: column.id, anchor: event.currentTarget }),
+  } as const;
+  if (area === "p" && count > 0) return <LinkList row={row} column={column} links={links} pick={pick} />;
+  return (
+    <button type="button" className="cell lnk" title={words || undefined} aria-label={`${label}: ${words || "empty"}`} {...pick}>
+      {problem ? <span className="cut wrong">{problem}</span> : count > 0 ? <LinkNames links={links} /> : area === "p" ? <span className="none">Empty</span> : null}
+    </button>
+  );
+}
+
+function LinkList({ row, column, links, pick }: { row: Page; column: Side; links: Links; pick: ComponentProps<"button"> }) {
+  const pages = useStore((state) => state.pages);
+  return (
+    <span className="url">
+      <span className="cell lnk">
+        {linkedRows(pages, row, column).alive.slice(0, links.names.length).map((page) => (
+          <button key={page.id} type="button" className="lk cut" title={titleOf(page)} onClick={(event) => void openRow(page.id, event.detail === 0 ? "title" : undefined)}>
+            {titleOf(page)}
+          </button>
+        ))}
+        {moreThan(links) > 0 && <span>+{moreThan(links)}</span>}
+      </span>
+      <IconButton icon="pencil" label={`Edit links of ${column.name || "Untitled"}`} {...pick} />
+    </span>
+  );
+}
+
 function Check({ row, column, checked, label }: Props & { checked: boolean; label: string }) {
   const own = useRef<HTMLInputElement>(null);
   // Uncontrolled, so a click shows at once; the saved value wins when it comes back.
@@ -305,11 +351,12 @@ function DateCell(props: Props & { day: string | null; label: string }) {
 }
 
 /** A row's properties, above its text on its own page and in the side panel. */
-export function PropList({ row, columns }: { row: Page; columns: readonly Column[] }) {
+export function PropList({ row, columns }: { row: Page; columns: readonly Side[] }) {
   const pages = useStore((state) => state.pages);
   const today = useStore((state) => state.today);
   const shown = columns.filter((column) => column.type !== "title");
   if (shown.length === 0) return null;
+  const links = linksOf(pages, row, shown);
   return (
     <dl className="props">
       {shown.map((column) => (
@@ -319,7 +366,13 @@ export function PropList({ row, columns }: { row: Page; columns: readonly Column
             <span className="cut">{column.name || "Untitled"}</span>
           </dt>
           <dd>
-            <CellEditor row={row} column={column} area="p" result={column.type === "formula" ? resultOf(pages, row, column, today) : undefined} />
+            <CellEditor
+              row={row}
+              column={column}
+              area="p"
+              result={column.type === "formula" ? resultOf(pages, row, column, today) : undefined}
+              links={links.get(column.id)}
+            />
           </dd>
         </div>
       ))}

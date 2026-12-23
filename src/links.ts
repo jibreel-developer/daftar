@@ -103,16 +103,37 @@ const linkersOf = (pages: readonly PageNode[], side: Side) => {
  */
 export const linkedRows = <P extends PageNode>(pages: readonly P[], row: PageNode, side: Side): { alive: readonly P[]; trashed: readonly P[] } => {
   if (side.from !== undefined) return { alive: (linkersOf(pages, side).get(row.id) ?? NONE) as readonly P[], trashed: NONE };
-  const database = pageById(pages, side.target ?? null);
   const ids = valuesOf(row)[side.id];
-  // With the whole database in the trash its links are hidden, not listed as trashed rows.
-  if (!database || database.schema == null || !isAlive(pages, database) || !Array.isArray(ids)) return { alive: NONE, trashed: NONE };
+  // With the whole database in the trash, or unreadable, its links are hidden, not listed as trashed rows.
+  if (targetProblem(pages, side.target) !== null || !Array.isArray(ids)) return { alive: NONE, trashed: NONE };
   const alive: P[] = [];
   const trashed: P[] = [];
   for (const id of new Set(ids)) {
     const page = typeof id === "string" ? pageById(pages, id) : undefined;
-    if (!page || page.parent !== database.id || page.props == null) continue;
+    if (!page || page.parent !== side.target || page.props == null) continue;
     (isAlive(pages, page) ? alive : trashed).push(page);
   }
   return { alive, trashed };
 };
+
+/** Why the links to a database cannot be followed, or null when they can. */
+export const targetProblem = (pages: readonly PageNode[], target: string | null | undefined): string | null => {
+  const page = pageById(pages, target ?? null);
+  const schema = schemaOf(page);
+  if (!page || schema === null) return "The linked database was deleted";
+  if (!isAlive(pages, page)) return "The linked database is in the trash";
+  return schema === "unreadable" ? "The linked database cannot be read" : null;
+};
+
+/**
+ * The linked rows in the trash, from either side, for the list where a link can be taken away. Kept apart from
+ * `linkedRows`, where a trashed row on the other side would turn a customer's total into an error.
+ */
+export const trashedLinks = <P extends PageNode>(pages: readonly P[], row: PageNode, side: Side): readonly P[] =>
+  side.from === undefined
+    ? linkedRows(pages, row, side).trashed
+    : pages.filter((page) => {
+        if (page.parent !== side.from || page.props == null || isAlive(pages, page)) return false;
+        const ids = valuesOf(page)[side.id];
+        return Array.isArray(ids) && ids.includes(row.id);
+      });

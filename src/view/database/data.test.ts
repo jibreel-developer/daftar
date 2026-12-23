@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Column, DatabaseSchema, Page, Tab } from "../../api.ts";
-import { writeProps, writeSchema } from "../../pages.ts";
-import { filtersOf, resultOf, sameResults, shownRows } from "./data.ts";
+import { schemaOf, valuesOf, writeProps, writeSchema } from "../../pages.ts";
+import { columnIn, filtersOf, linksOf, resultOf, sameLinks, sameResults, shownColumns, shownRows } from "./data.ts";
 
 const TODAY = "2026-12-23";
 const none: Tab = { filter: {}, sort: null, by: null };
@@ -63,4 +63,79 @@ test("rows are filtered, sorted and searched by what formulas give", () => {
   expect(ids({}, " BIG ")).toBe("ae");
   expect(ids({}, "zero")).toBe(""); // The words of an error are not found.
   expect(ids({ filter: { big: [true] }, sort: { column: "share", desc: false } }, "big")).toBe("ea");
+});
+
+/** Jobs with a link to Customers. `back` is the name of the other side; `more` changes the Customers page. */
+const linked = (back: string | null, { names = {}, more = {}, jobs = {} }: { names?: Record<string, string>; more?: Partial<Page>; jobs?: Partial<Page> } = {}) => {
+  const link: Column = { id: "cust", name: "Customer", type: "relation", target: "customers", back };
+  const base = (columns: Column[]) => writeSchema({ columns: [{ id: "name", name: "Name", type: "title" }, ...columns], tabs: { table: none, board: none, calendar: none } });
+  const job = (id: string, position: number, cust: string[]) => page(id, { parent: "jobs", position, title: names[id] ?? id, props: writeProps(cust.length ? { cust } : {}) });
+  const customer = (id: string, position: number) => page(id, { parent: "customers", position, title: names[id] ?? id, props: writeProps({}) });
+  return [
+    page("customers", { schema: base([]), ...more }), page("jobs", { schema: base([link]), ...jobs }),
+    customer("asha", 1), customer("bilal", 2), customer("chand", 3), customer("dev", 4),
+    job("j1", 1, ["chand", "bilal", "asha"]), job("j2", 2, ["bilal"]), job("j3", 3, []), job("j4", 4, ["gone"]),
+  ];
+};
+const schemaIn = (list: Page[], id: string) => schemaOf(list.find((each) => each.id === id)) as DatabaseSchema;
+const columnsIn = (list: Page[], id: string) => shownColumns(list, id, schemaIn(list, id));
+const linksIn = (list: Page[], database: string, row: string) => linksOf(list, list.find((each) => each.id === row)!, columnsIn(list, database));
+const orderIn = (list: Page[], database: string, tab: Partial<Tab>, search?: string) => shownRows(list, database, schemaIn(list, database), { ...none, ...tab }, TODAY, search).map((row) => row.id);
+
+test("a database shows its own columns, then the other sides, as the same array until they change", () => {
+  const list = linked("Jobs");
+  const columns = columnsIn(list, "customers");
+  expect(columns.map((column) => [column.name, column.from])).toEqual([["Name", undefined], ["Jobs", "jobs"]]);
+  expect(columnsIn(linked("Jobs", { names: { asha: "Asha K" } }), "customers")).toBe(columns);
+  expect(columnsIn(linked("Orders"), "customers").at(-1)!.name).toBe("Orders");
+  expect(columnsIn(list, "jobs")).toBe(schemaIn(list, "jobs").columns);
+  for (const hidden of [linked(null), linked("Jobs", { jobs: { deletedAt: 1 } })]) expect(columnsIn(hidden, "customers")).toBe(schemaIn(hidden, "customers").columns);
+});
+
+test("a link cell shows two names, the count, and why its database is not there", () => {
+  const list = linked("Jobs", { names: { bilal: "" } });
+  const main = (row: string, pages = list) => linksIn(pages, "jobs", row).get("cust");
+  expect(main("j1")).toEqual({ names: ["chand", "Untitled"], count: 3, problem: null });
+  expect(main("j4")).toEqual({ names: [], count: 0, problem: null });
+  expect(linksIn(list, "customers", "bilal").get("cust")).toEqual({ names: ["j1", "j2"], count: 2, problem: null });
+  expect(main("j1", linked("Jobs", { more: { deletedAt: 1 } }))).toEqual({ names: [], count: 0, problem: "The linked database is in the trash" });
+  const unreadable = linked("Jobs", { more: { schema: "{" } });
+  expect(main("j1", unreadable)).toEqual({ names: [], count: 0, problem: "The linked database cannot be read" });
+  // Nor do the names that are not shown sort the rows, or get found.
+  expect(orderIn(unreadable, "jobs", { sort: { column: "cust", desc: true } })).toEqual(["j1", "j2", "j3", "j4"]);
+  expect(orderIn(unreadable, "jobs", {}, "asha")).toEqual([]);
+  expect(valuesOf(unreadable.find((each) => each.id === "j1")!).cust).toEqual(["chand", "bilal", "asha"]);
+  expect(main("j1", list.slice(1))).toEqual({ names: [], count: 0, problem: "The linked database was deleted" });
+});
+
+test("link cells are the same when they look the same", () => {
+  const at = (more?: Parameters<typeof linked>[1]) => linksIn(linked("Jobs", more), "jobs", "j1");
+  expect(sameLinks(at(), at())).toBe(true);
+  expect(sameLinks(at(), at({ names: { asha: "third, not drawn" } }))).toBe(true);
+  expect(sameLinks(at(), at({ names: { chand: "x" } }))).toBe(false);
+  expect(sameLinks(at(), at({ more: { deletedAt: 1 } }))).toBe(false);
+  expect(sameLinks(at(), linksIn(linked("Jobs"), "jobs", "j2"))).toBe(false);
+  expect(sameLinks(at(), new Map())).toBe(false);
+  const without = linked("Jobs").map((each) => (each.id === "chand" ? { ...each, deletedAt: 1 } : each));
+  expect(sameLinks(at(), linksIn(without, "jobs", "j1"))).toBe(false);
+});
+
+test("rows are sorted by the first linked name from either side, and not by a hidden or gone side", () => {
+  const list = linked("Jobs");
+  const sort = (desc: boolean) => ({ sort: { column: "cust", desc } });
+  expect(orderIn(list, "jobs", sort(false))).toEqual(["j2", "j1", "j3", "j4"]); // No links, or only one to a row that is gone: last both ways.
+  expect(orderIn(list, "jobs", sort(true))).toEqual(["j1", "j2", "j3", "j4"]);
+  expect(orderIn(linked("Jobs", { names: { j1: "Zed" } }), "customers", sort(true))).toEqual(["asha", "bilal", "chand", "dev"]);
+  expect(orderIn(linked("Jobs", { names: { j2: "A" } }).toReversed(), "customers", sort(false))).toEqual(["asha", "bilal", "chand", "dev"]);
+  for (const gone of [linked(null), linked("Jobs", { jobs: { deletedAt: 1 } })]) {
+    expect(orderIn(gone, "customers", sort(true))).toEqual(["asha", "bilal", "chand", "dev"]);
+    expect(columnIn(columnsIn(gone, "customers"), "cust")).toBeNull();
+  }
+});
+
+test("Search rows finds every linked name, also one the cell does not draw", () => {
+  const list = linked("Jobs", { names: { j2: "Paint hall" } });
+  expect(orderIn(list, "jobs", {}, "ASHA")).toEqual(["j1"]); // The third of j1.
+  expect(orderIn(list, "customers", {}, "paint")).toEqual(["bilal"]);
+  expect(orderIn(linked(null, { names: { j2: "Paint hall" } }), "customers", {}, "paint")).toEqual([]);
 });

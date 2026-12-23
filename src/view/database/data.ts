@@ -1,6 +1,7 @@
 import type { Cell, Column, DatabaseSchema, Page, Tab } from "../../api.ts";
 import { checkOf, dayText, type Kind, numberText, readNumber, type Result, resultOf, total } from "../../formula.ts";
-import { fits, rowsOf, schemaOf, valuesOf } from "../../pages.ts";
+import { columnsOf, linkedRows, type Side, targetProblem } from "../../links.ts";
+import { fits, isAlive, rowsOf, schemaOf, valuesOf } from "../../pages.ts";
 
 // Shared with the engine and the formulas, so a number reads the same wherever it is shown.
 export { checkOf, dayText, numberText, readNumber, resultOf, schemaOf, total, valuesOf };
@@ -15,13 +16,27 @@ export const cellOf = (page: Page, column: Column): Cell => {
 /** A local day as YYYY-MM-DD. */
 export const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-/** A tab setting that names a column that is gone counts as none. */
-export const columnIn = (schema: DatabaseSchema, id: string | null | undefined) =>
-  schema.columns.find((column) => column.id === id) ?? null;
+const shownBefore = new Map<string, { own: readonly Side[]; sides: string; all: readonly Side[] }>();
+/**
+ * The columns a database shows: its own, then the other sides of links to it that are not hidden. The same array
+ * while nothing about them changed, whichever page list it is asked with: thousands of rows compare it.
+ */
+export const shownColumns = (pages: readonly Page[], database: string, schema: DatabaseSchema): readonly Side[] => {
+  const others = columnsOf(pages, database).filter((column) => column.from !== undefined && !column.hidden);
+  if (others.length === 0) return schema.columns;
+  const sides = JSON.stringify(others);
+  const before = shownBefore.get(database);
+  if (before?.own === schema.columns && before.sides === sides) return before.all;
+  const all = [...schema.columns, ...others];
+  shownBefore.set(database, { own: schema.columns, sides, all });
+  return all;
+};
+
+/** A tab setting that names a column that is gone, or hidden, counts as none. */
+export const columnIn = <C extends Column>(columns: readonly C[], id: string | null | undefined): C | null => columns.find((column) => column.id === id) ?? null;
 
 const order = (value: Cell, column: Column): string | number | null => {
-  // Links hold row ids, which are no order to sort by.
-  if (value === null || value === "" || column.type === "relation" || (Array.isArray(value) && value.length === 0)) return null;
+  if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) return null;
   if (column.type === "select" || column.type === "multi") {
     const first = Array.isArray(value) ? value[0] : value;
     return column.choices!.findIndex((choice) => choice.id === first);
@@ -30,9 +45,24 @@ const order = (value: Cell, column: Column): string | number | null => {
   return typeof value === "number" ? value : String(value);
 };
 
+/** How many rows hold a value in a column, rows in the trash included: with any, it cannot become a formula or a link. Null when none does. */
+export const heldText = (pages: readonly Page[], database: string, column: string) => {
+  const holding = pages.filter((page) => page.parent === database && page.props != null && Object.hasOwn(valuesOf(page), column));
+  if (holding.length === 0) return null;
+  const trashed = holding.filter((page) => !isAlive(pages, page)).length;
+  const where = trashed === 0 ? "" : trashed === holding.length ? ", in the trash" : `, ${trashed} in the trash`;
+  return `${holding.length === 1 ? "1 row has" : `${holding.length} rows have`} a value here${where}.`;
+};
+
+/** The schema with a column turned into a formula or a link. Ticks left from its last type are choices, not results. */
+export const turnInto = ({ columns, tabs }: DatabaseSchema, next: Column): DatabaseSchema => {
+  const clean = <T extends Tab>(tab: T): T => ({ ...tab, filter: Object.fromEntries(Object.entries(tab.filter).filter(([each]) => each !== next.id)) });
+  return { columns: columns.map((each) => (each.id === next.id ? next : each)), tabs: { table: clean(tabs.table), board: clean(tabs.board), calendar: clean(tabs.calendar) } };
+};
+
 /** The column a Board groups by (a Select) or a Calendar places rows by (a Date). Null `by`: the first such column; a gone one: none. */
 export const byColumn = (schema: DatabaseSchema, tab: Tab, type: "select" | "date") => {
-  const column = tab.by === null ? schema.columns.find((each) => each.type === type) : columnIn(schema, tab.by);
+  const column = tab.by === null ? schema.columns.find((each) => each.type === type) : columnIn(schema.columns, tab.by);
   return column?.type === type ? column : null;
 };
 
@@ -57,6 +87,33 @@ export const resultsOf = (pages: readonly Page[], row: Page, formulas: readonly 
 export const sameResults = (a: readonly Result[], b: readonly Result[]) =>
   a === b || (a.length === b.length && a.every((each, i) => each.kind === b[i]!.kind && each.note === b[i]!.note && resultText(each) === resultText(b[i]!)));
 
+/** What a cell shows of its links: the first names, how many there are, and why there are none to show. */
+export type Links = { names: readonly string[]; count: number; problem: string | null };
+/** More would not fit in a cell. */
+const NAMES = 2;
+const NO_LINKS: ReadonlyMap<string, Links> = new Map();
+/** What a row's link cells show, by column id. */
+export const linksOf = (pages: readonly Page[], row: Page, columns: readonly Side[]): ReadonlyMap<string, Links> => {
+  let found: Map<string, Links> | null = null;
+  for (const column of columns) {
+    if (column.type !== "relation") continue;
+    const { alive } = linkedRows(pages, row, column);
+    const names = alive.slice(0, NAMES).map((page) => page.title || "Untitled");
+    (found ??= new Map()).set(column.id, { names, count: alive.length, problem: targetProblem(pages, column.target) });
+  }
+  return found ?? NO_LINKS;
+};
+/** Whether the link cells of a row look the same. A linked row may have been renamed or deleted, which the row itself does not tell. */
+export const sameLinks = (a: ReadonlyMap<string, Links>, b: ReadonlyMap<string, Links>) => {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [column, { names, count, problem }] of a) {
+    const other = b.get(column);
+    if (!other || other.count !== count || other.problem !== problem || other.names.some((name, i) => name !== names[i])) return false;
+  }
+  return true;
+};
+
 /** The filter's columns that are still there and still take tick boxes, with what is ticked. Ticks a formula's kind cannot have count as none. */
 export const filtersOf = (pages: readonly Page[], database: string, schema: DatabaseSchema, tab: Tab) =>
   schema.columns.flatMap((column) => {
@@ -78,14 +135,17 @@ const passes = (pages: readonly Page[], page: Page, column: Column, ticked: read
   return Array.isArray(value) ? value.some((id) => ticked.includes(id)) : ticked.includes(value as string);
 };
 
-/** Search rows looks in the Name, Text and URL values, and in text results. */
-const found = (pages: readonly Page[], page: Page, columns: readonly Column[], query: string, today: string) =>
-  columns.some((column) => {
+/** Search rows looks in the Name, Text and URL values, in text results, and in the names of all linked rows. */
+const found = (pages: readonly Page[], page: Page, columns: readonly Side[], query: string, today: string) => {
+  const has = (text: string) => text.normalize("NFC").toLowerCase().includes(query);
+  return columns.some((column) => {
+    if (column.type === "relation") return linkedRows(pages, page, column).alive.some((each) => has(each.title));
     if (column.type !== "title" && column.type !== "text" && column.type !== "url" && column.type !== "formula") return false;
     const result = column.type === "formula" ? resultOf(pages, page, column, today) : null;
     const value = result ? result.kind === "text" && result.text : cellOf(page, column);
-    return typeof value === "string" && value.normalize("NFC").toLowerCase().includes(query);
+    return typeof value === "string" && has(value);
   });
+};
 
 const orderOf = (result: Result): string | number | null => {
   switch (result.kind) {
@@ -106,12 +166,16 @@ const orderOf = (result: Result): string | number | null => {
 export const shownRows = (pages: readonly Page[], database: string, schema: DatabaseSchema, tab: Tab, today: string, search = ""): readonly Page[] => {
   let rows = rowsOf(pages, database);
   const filters = filtersOf(pages, database, schema, tab);
+  const columns = shownColumns(pages, database, schema);
   const query = search.trim().normalize("NFC").toLowerCase();
   if (filters.length || query)
-    rows = rows.filter((page) => filters.every(([column, ticked]) => passes(pages, page, column, ticked, today)) && (!query || found(pages, page, schema.columns, query, today)));
-  const column = columnIn(schema, tab.sort?.column);
+    rows = rows.filter((page) => filters.every(([column, ticked]) => passes(pages, page, column, ticked, today)) && (!query || found(pages, page, columns, query, today)));
+  const column = columnIn(columns, tab.sort?.column);
   if (!column) return rows;
-  const by = (page: Page) => (column.type === "formula" ? orderOf(resultOf(pages, page, column, today)) : order(cellOf(page, column), column));
+  const by = (page: Page) => {
+    if (column.type === "relation") return linksOf(pages, page, [column]).get(column.id)!.names[0] ?? null;
+    return column.type === "formula" ? orderOf(resultOf(pages, page, column, today)) : order(cellOf(page, column), column);
+  };
   const keyed = rows.map((page) => [by(page), page] as const);
   const direction = tab.sort!.desc ? -1 : 1;
   keyed.sort(([a], [b]) => {

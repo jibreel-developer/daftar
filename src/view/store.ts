@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Cell, Column, Command, DatabaseSchema, Page, Settings, Workspace } from "../api.ts";
-import { ancestorsOf, childrenOf, isAlive, pageById, readSchema, withCell, writeProps } from "../pages.ts";
+import type { Side } from "../links.ts";
+import { ancestorsOf, childrenOf, isAlive, pageById, readSchema, withCell, withLink, writeProps } from "../pages.ts";
 import { call, quitting, wait } from "./client.ts";
 import { parseDoc } from "./editor/schema.ts";
 import { cellOf, iso, schemaOf } from "./database/data.ts";
@@ -216,13 +217,17 @@ let onDisk: readonly Page[] = [];
 const setPages = (pages: readonly Page[]) => {
   onDisk = pages;
   const { open } = state;
-  const typed = cells.filter((cell) => cell.shown);
+  const changed = cells.filter((cell) => cell.shown);
   // A title or a cell on screen may be newer than the saved one.
   set({
     pages: pages.map((page) => {
       const title = page.id === open?.id ? open.title : renames.get(page.id);
       const next = title === undefined || title === page.title ? page : { ...page, title };
-      return typed.reduce((now, cell) => (cell.id === page.id ? { ...now, props: writeProps(withCell(now.props, cell.column, cell.value)) } : now), next);
+      return changed.reduce((now, cell) => {
+        if (cell.id !== page.id) return now;
+        const values = "on" in cell ? withLink(now.props, cell.column, cell.other, cell.on) : withCell(now.props, cell.column, cell.value);
+        return values ? { ...now, props: writeProps(values) } : now; // Links that cannot be read: the engine says so.
+      }, next);
     }),
   });
 };
@@ -426,24 +431,38 @@ export const setCell = (id: string, column: string, value: Cell) => {
   if (shown) setPages(onDisk);
   return inTurn(saveCells);
 };
-/** Cell values not on disk yet. Leaving a page saves them in its own turn. */
-const cells: { folder: string; id: string; column: string; value: Cell; shown: boolean }[] = [];
+/**
+ * Adds or takes away one link of a row, from either side of the column. One link at a time and never a list, so
+ * links that cannot be seen (to a row in the trash) stay. Shows at once also in a sorted or filtered database:
+ * the click is in the list of rows, not in the table under it.
+ */
+export const setLink = async (row: string, side: Side, other: string, on: boolean): Promise<void> => {
+  if (state.locked) return;
+  const [id, to] = side.from === undefined ? [row, other] : [other, row]; // Only the main side is stored.
+  cells.push({ folder: state.folder!, id, column: side.id, other: to, on, shown: true });
+  setPages(onDisk);
+  await inTurn(saveCells);
+};
+/** Cell values and links not on disk yet, in the order they were made. Leaving a page saves them in its own turn. */
+const cells: ({ folder: string; id: string; column: string; shown: boolean } & ({ value: Cell } | { other: string; on: boolean }))[] = [];
 /** Why cells could not be saved, oldest first. Closing and changing the notebook ask about those that failed on the way. */
 const lost: string[] = [];
 /** What a cell holds or is about to: the last value given to it, on screen or not. */
 export const latestCell = (id: string, column: Column): Cell => {
   const waiting = cells.findLast((cell) => cell.id === id && cell.column === column.id);
-  if (waiting) return waiting.value;
+  if (waiting && "value" in waiting) return waiting.value;
   const page = livePage(id);
   return page && cellOf(page, column);
 };
 /** Tries every cell: one that cannot be saved is told in a toast and does not hold the others. */
 const saveCells = async () => {
   for (let cell = cells[0]; cell; cell = cells[0]) {
-    const { folder, id, column, value } = cell;
+    const { folder, id, column } = cell;
     let pages: readonly Page[] | null = null;
     try {
-      pages = await call((client) => client.setCell({ folder, id, column, value }));
+      pages = await call((client) =>
+        "on" in cell ? client.setLink({ folder, row: id, column, other: cell.other, on: cell.on }) : client.setCell({ folder, id, column, value: cell.value }),
+      );
     } catch (error) {
       lost.push(messageOf(error));
       toast(messageOf(error));
@@ -529,6 +548,30 @@ const putColumnBack = (database: string, column: Column, at: number) =>
     setPages(await call((client) => client.setSchema({ folder, id: database, schema: { ...schema, columns } })));
   });
 
+/** Hides the other side of a link in the database it shows in. It says where to show it again, as the column that would is elsewhere. */
+export const hideSide = (side: Side) => {
+  const put = async (back: string | null) => {
+    const schema = schemaIn(side.from!);
+    const main = schema?.columns.find((column) => column.id === side.id);
+    if (!schema || !main || (main.back === null) === (back === null)) return null; // Shown or hidden again in the meantime.
+    const folder = state.folder!;
+    const columns = schema.columns.map((column) => (column === main ? { ...column, back } : column));
+    setPages(await call((client) => client.setSchema({ folder, id: side.from!, schema: { ...schema, columns } })));
+    return main;
+  };
+  return inTurn(async () => {
+    const main = await put(null);
+    if (!main) return;
+    const [here, there] = [main.target!, side.from!].map((id) => titleOf(livePage(id) ?? { title: "" }));
+    toast(`Hid ${main.back || "Untitled"}. To see it again, choose “Show in ${here}” in the menu of the column ${main.name || "Untitled"} in ${there}.`, () =>
+      void inTurn(async () => {
+        set({ toast: null });
+        await put(main.back ?? "");
+      }),
+    );
+  });
+};
+
 export const search = async (query: string) => {
   await saver?.flush(); // So what was just typed can be found.
   const folder = state.folder!;
@@ -585,7 +628,8 @@ export const focusBehind = () => {
 const openWorkspace = async ({ folder, pages, settings, notice }: Workspace) => {
   renames.clear(); // Saved, or given up on when the user was asked.
   onDisk = pages;
-  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), dialog: null });
+  // No toast stays: its Undo would act on this notebook, and a copy has the same ids.
+  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), dialog: null, toast: null });
   await show(livePage(settings.lastPage)?.id ?? childrenOf(pages, null)[0]?.id ?? null);
 };
 
@@ -620,9 +664,11 @@ export const runCommand = (command: Command) => {
   if (state.locked) return;
   if (command === "undo" || command === "redo") {
     const at = document.activeElement;
-    if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) document.execCommand(command);
-    // The page behind a dialog is not what the user is looking at.
-    else if (!state.dialog && !at?.closest("[role=dialog], [role=alertdialog]")) editor?.[command]();
+    // Not from a tick box, which has no typing of its own to take back.
+    if ((at instanceof HTMLInputElement && at.type !== "checkbox") || at instanceof HTMLTextAreaElement) document.execCommand(command);
+    // The page behind a dialog is not what the user is looking at, nor is the text of an open row while the focus is in a
+    // table, a board or a list of properties: a tick there has no undo, and must not take back a sentence instead.
+    else if (!state.dialog && !at?.closest("[role=dialog], [role=alertdialog], [role=menu], .dbp, .props")) editor?.[command]();
   } else if (!state.folder) return;
   else if (command === "toggle-sidebar") toggleSidebar();
   else if (leaveEditor?.() === false) return;

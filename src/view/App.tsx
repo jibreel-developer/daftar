@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { LinkPicker } from "./database/Links.tsx";
 import { Icon } from "./icons.tsx";
 import { PagePicker } from "./PagePicker.tsx";
 import { PageView } from "./PageView.tsx";
@@ -57,6 +58,7 @@ export function App() {
       {dialog === "search" && <SearchDialog />}
       {dialog === "trash" && <TrashDialog />}
       <PagePicker />
+      <LinkPicker />
       <Toast />
     </>
   );

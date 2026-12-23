@@ -1,8 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Column, DatabaseSchema, Page } from "../../api.ts";
 import { checkOf, fromNames, resultOf, toNames } from "../../formula.ts";
-import { columnsOf } from "../../links.ts";
-import { isAlive, schemaOf, valuesOf, writeSchema } from "../../pages.ts";
+import { schemaOf, writeSchema } from "../../pages.ts";
 import { cn } from "../cn.ts";
 import { isIme } from "../ime.ts";
 import { onLeave, titleOf, toast, trySchema, useStore } from "../store.ts";
@@ -10,7 +9,8 @@ import { Button } from "../ui/button.tsx";
 import { DropdownMenuItem } from "../ui/menu.tsx";
 import { PopoverContent } from "../ui/popover.tsx";
 import { TYPES } from "./Cells.tsx";
-import { resultText } from "./data.ts";
+import { heldText, resultText, turnInto } from "./data.ts";
+import { inBrackets, offersOf } from "./offers.ts";
 
 type Format = "plain" | "rupees";
 /** A column as a formula. Its choices do not come along. */
@@ -56,11 +56,7 @@ const withFormula = (now: DatabaseSchema, id: string, save: NonNullable<Look["sa
   const column = now.columns.find((each) => each.id === id);
   if (!column) throw new Error("This column was deleted.");
   const next = asFormula(column, save.formula, formatFor(column, save));
-  const columns = now.columns.map((each) => (each.id === id ? next : each));
-  if (column.type === "formula") return { ...now, columns };
-  // Ticks left from its last type are choices, not results.
-  const clean = <T extends DatabaseSchema["tabs"]["table"]>(tab: T): T => ({ ...tab, filter: Object.fromEntries(Object.entries(tab.filter).filter(([each]) => each !== id)) });
-  return { columns, tabs: { table: clean(now.tabs.table), board: clean(now.tabs.board), calendar: clean(now.tabs.calendar) } };
+  return column.type === "formula" ? { ...now, columns: now.columns.map((each) => (each.id === id ? next : each)) } : turnInto(now, next);
 };
 
 const FUNCTIONS = [
@@ -71,6 +67,8 @@ const FUNCTIONS = [
   ["empty", "empty([Column])"],
   ["round", "round(number, places)"],
   ["today", "today()"],
+  ["sum", "sum([Link].[Column])"],
+  ["count", "count([Link])"],
 ] as const;
 
 type Props = { database: string; column: Column; /** The row whose result is shown. */ first: Page | undefined; close: () => void; onCloseAutoFocus: () => void };
@@ -132,7 +130,8 @@ export function FormulaEditor({ database, column, first, close, onCloseAutoFocus
     setProblem(failed);
     field.current.focus();
   };
-  const usable = columnsOf(pages, database).filter((each) => each.type !== "multi" && each.type !== "relation" && each.id !== column.id);
+  const offers = useMemo(() => offersOf(pages, database), [pages, database]);
+  const usable = offers.columns.filter((each) => each.id !== column.id);
 
   return (
     <PopoverContent
@@ -182,7 +181,10 @@ export function FormulaEditor({ database, column, first, close, onCloseAutoFocus
         {said}
       </span>
       <div className="ins">
-        {usable.length > 0 && <Inserts label="Columns" items={usable.map((each) => [each.id, each.name || "Untitled", undefined])} pick={(name) => insert(`[${name.replaceAll("]", "]]")}]`)} />}
+        {usable.length > 0 && <Inserts label="Columns" items={usable.map((each) => [each.id, each.name || "Untitled", undefined])} pick={(name) => insert(inBrackets({ name }))} />}
+        {offers.links.map(({ id, name, texts }) => (
+          <Inserts key={id} label={`From ${name}`} items={texts.map((text) => [text, text, undefined])} pick={insert} />
+        ))}
         <Inserts label="Functions" items={FUNCTIONS.map(([name, use]) => [name, name, use])} pick={(name) => insert(`${name}()`, name === "today" ? 0 : 1)} />
       </div>
       <div className="end">
@@ -232,10 +234,9 @@ function Inserts({ label, items, pick }: { label: string; items: [key: string, n
 /** Formula in the Type menu. The engine refuses it while any row, also one in the trash, holds a value. */
 export function FormulaItem({ database, column, onSelect }: { database: string; column: Column; onSelect: () => void }) {
   const pages = useStore((state) => state.pages);
-  const holding = pages.filter((page) => page.parent === database && page.props != null && Object.hasOwn(valuesOf(page), column.id));
-  const trashed = holding.filter((page) => !isAlive(pages, page)).length;
+  const held = heldText(pages, database, column.id);
   const why = useId();
-  const refused = holding.length > 0;
+  const refused = held !== null;
   return (
     <>
       {/* Not `disabled`, which the keys would skip, and the reason with it. */}
@@ -249,8 +250,7 @@ export function FormulaItem({ database, column, onSelect }: { database: string; 
       </DropdownMenuItem>
       {refused && (
         <p id={why} className="gl why">
-          Formula needs an empty column. {holding.length === 1 ? "1 row has" : `${holding.length} rows have`} a value here
-          {trashed > 0 && (trashed === holding.length ? ", in the trash" : `, ${trashed} in the trash`)}.
+          Formula needs an empty column. {held}
         </p>
       )}
     </>

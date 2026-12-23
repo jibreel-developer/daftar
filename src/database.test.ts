@@ -678,5 +678,24 @@ test("a row whose values cannot be read is never written over, by a cell or by a
       }),
     );
   }
+  // Nobody can say what such a row, here one in the trash, holds in a column, so no column changes its type. As a link or a formula it could never go back.
+  await opened((notes) =>
+    Effect.gen(function* () {
+      let list = yield* notes.trash(ravi);
+      const now = (id: string) => list.find((page) => page.id === id)!;
+      const before = schemaOf(list, customers);
+      const id = before.columns.at(-1)!.id;
+      const as = (next: Partial<Column>) => ({ ...before, columns: before.columns.map((column) => (column.id === id ? { ...column, ...next } : column)) });
+      const items = list.find((page) => page.schema != null && page.id !== customers)!.id;
+      for (const next of [{ type: "text" }, { type: "formula", formula: "1" }, { type: "relation", target: items, back: null }] as const)
+        expect(yield* refusal(notes, notes.setSchema(customers, as(next)))).toContain(`1 row of this database cannot be read (rows in the trash count too), so ${id} keeps its type`);
+      const kept = now(ravi).props;
+      list = yield* notes.setSchema(customers, { ...as({ name: "Renamed", format: "rupees" }), tabs: { ...before.tabs, table: { filter: {}, sort: { column: id, desc: true }, by: null } } });
+      expect(schemaOf(list, customers).columns.at(-1)).toMatchObject({ name: "Renamed", format: "rupees" });
+      list = yield* notes.setSchema(customers, { ...before, columns: before.columns.slice(0, -1) });
+      list = yield* notes.setSchema(customers, before);
+      expect([now(ravi).props, schemaOf(list, customers)]).toEqual([kept, before]);
+    }),
+  );
   rmSync(folder, { recursive: true });
 });

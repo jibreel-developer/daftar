@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { Cell, Column, Page, Workspace } from "../api.ts";
-import { newSchema, readSchema, withCell, writeProps, writeSchema } from "../pages.ts";
+import { columnOf } from "../links.ts";
+import { newSchema, readProps, readSchema, withCell, withLink, writeProps, writeSchema } from "../pages.ts";
 import { EMPTY_DOC } from "../text.ts";
 import "./editor/schema.ts"; // Before the stand-in below, which the editor would take for a real window.
 
@@ -21,7 +22,7 @@ const page = (id: string, title = id): Page => ({
 });
 let pages: Page[] = [];
 let log: string[] = [];
-const fail = { setCell: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 };
+const fail = { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 };
 let close = Promise.withResolvers<void>();
 let command = Promise.withResolvers<string>();
 const settings = { look: "teal", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
@@ -49,6 +50,14 @@ const engine = {
     if (fail.setCell && column === "n") throw new Error(fail.setCell);
     log.push(`cell ${folder} ${column}`);
     return (pages = pages.map((each) => (each.id === id ? { ...each, props: writeProps(withCell(each.props, column, value)) } : each)));
+  },
+  /** `fail.setLink` names the other row whose link cannot be saved. Refuses what cannot be read, as the engine does. */
+  setLink: async ({ folder, row, column, other, on }: { folder: string; row: string; column: string; other: string; on: boolean }) => {
+    await Bun.sleep(5);
+    const next = withLink(pages.find((each) => each.id === row)!.props, column, other, on);
+    if (!next || fail.setLink === other) throw new Error("no link");
+    log.push(`link ${folder} ${row} ${other} ${on ? "on" : "off"}`);
+    return (pages = pages.map((each) => (each.id === row ? { ...each, props: writeProps(next) } : each)));
   },
   chooseFolder: async ({ unsaved }: { unsaved: string | null }): Promise<Workspace> => {
     log.push(`choose ${unsaved}`);
@@ -82,13 +91,13 @@ let started = false;
 beforeEach(async () => {
   pages = [page("a"), page("b"), page("odd")];
   log = [];
-  Object.assign(fail, { setCell: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 });
+  Object.assign(fail, { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 });
   if (!started) {
     started = true;
     store.start();
     await until(() => store.getState().open?.id === "a");
   }
-  store.set({ pages, toast: null, dialog: null });
+  store.set({ folder: "/notes", pages, toast: null, dialog: null });
   await store.openPage("a");
 });
 const titleIn = (id: string) => store.getState().pages.find((each) => each.id === id)?.title;
@@ -289,4 +298,134 @@ test("a cell never lands in the notebook that is opened next", async () => {
   await Promise.all([switched, late]);
   expect(store.getState().folder).toBe("/copy");
   expect(log).toEqual(["choose disk full", "cell /notes t"]); // Which the engine refuses: that notebook is closed.
+});
+
+/**
+ * Customers a and b, and jobs j1 and j2 with a number `n` and links in `cust`. The jobs are sorted and filtered,
+ * which must not keep a link from showing at once. Gives both sides of the link, and a job's values.
+ */
+const withLinks = async (links: Record<string, unknown> = {}) => {
+  const schema = newSchema();
+  const link: Column = { id: "cust", name: "Customer", type: "relation", target: "customers", back: "Jobs" };
+  const table = { ...schema.tabs.table, sort: { column: "cust", desc: false }, filter: { n: [true] } };
+  const jobs = { columns: [...schema.columns, link, { id: "n", name: "N", type: "number" } as const], tabs: { ...schema.tabs, table } };
+  const row = (id: string, parent: string, values = {}) => ({ ...page(id), parent, props: writeProps(values) });
+  pages = [
+    page("a"), { ...page("customers"), schema: writeSchema(schema) }, { ...page("jobs"), schema: writeSchema(jobs) },
+    row("asha", "customers"), row("bilal", "customers"), row("j1", "jobs", links), row("j2", "jobs"),
+  ];
+  await store.restorePage("jobs");
+  const main = columnOf(pages, "jobs", "cust")!;
+  const other = columnOf(pages, "customers", "cust")!;
+  return { main, other, props: (id = "j1") => store.livePage(id)!.props, stored: (id = "j1") => pages.find((each) => each.id === id)!.props };
+};
+
+test("a link made from either side shows at once and is stored the same, on the main side only", async () => {
+  const { main, other, props, stored } = await withLinks({ n: 1 });
+  const want = writeProps({ n: 1, cust: ["asha"] });
+  const saved = store.setLink("j1", main, "asha", true);
+  expect(props()).toBe(want);
+  await saved;
+  expect([props(), stored()]).toEqual([want, want]);
+  await store.setLink("j1", main, "asha", false);
+  expect(stored()).toBe(writeProps({ n: 1 }));
+  const back = store.setLink("asha", other, "j1", true);
+  expect(props()).toBe(want);
+  await back;
+  expect([props(), stored(), stored("asha")]).toEqual([want, want, writeProps({})]);
+  expect(log).toEqual(["link /notes j1 asha on", "link /notes j1 asha off", "link /notes j1 asha on"]);
+});
+
+test("quick changes of links and cells, from both sides, are saved in their order and never seen going back", async () => {
+  const { main, other, props, stored } = await withLinks();
+  const seen: unknown[] = [];
+  const saved = [
+    store.setLink("j1", main, "asha", true),
+    store.setLink("j1", main, "asha", false),
+    store.setCell("j1", "t", "kept"),
+    store.setLink("j1", main, "asha", true),
+    store.setLink("bilal", other, "j1", true),
+    store.setLink("bilal", other, "j2", true),
+  ];
+  const stop = store.subscribe(() => seen.push(readProps(props()).cust));
+  await Promise.all(saved);
+  stop();
+  expect(new Set(seen.map(String))).toEqual(new Set(["asha,bilal"]));
+  expect(readProps(stored())).toEqual({ t: "kept", cust: ["asha", "bilal"] });
+  expect([props(), props("j2")]).toEqual([stored(), writeProps({ cust: ["bilal"] })]);
+  expect(log.filter((each) => each.includes("j1 asha"))).toEqual(["on", "off", "on"].map((way) => `link /notes j1 asha ${way}`));
+
+  await Promise.all([store.setLink("j1", main, "asha", false), store.setCell("j1", "n", 5)]);
+  expect(readProps(stored())).toEqual({ t: "kept", cust: ["bilal"], n: 5 });
+});
+
+test("a link that cannot be saved goes back, says so, and does not take the others along", async () => {
+  const { main, props, stored } = await withLinks({ cust: ["gone"] });
+  fail.setLink = "asha";
+  const saved = [store.setLink("j1", main, "asha", true), store.setLink("j1", main, "bilal", true)];
+  expect(readProps(props()).cust).toEqual(["gone", "asha", "bilal"]);
+  await Promise.all(saved);
+  expect(readProps(stored()).cust).toEqual(["gone", "bilal"]); // An id that shows nowhere stays.
+  expect(props()).toBe(stored());
+  expect(store.getState().toast).toMatchObject({ text: "no link" });
+});
+
+test("a link that cannot be saved is told when closing and when changing the notebook, and none is made meanwhile", async () => {
+  const { main, props } = await withLinks();
+  fail.setLink = "asha";
+  void store.setLink("j1", main, "asha", true);
+  close.resolve();
+  await until(() => log.length === 2);
+  expect(log).toEqual(["seen", "flushed no link"]);
+  log = [];
+  void store.setLink("j1", main, "asha", true);
+  const switched = store.changeFolder();
+  await until(() => log.length === 1);
+  expect(store.getState().locked).toBe(true);
+  await store.setLink("j1", main, "bilal", true);
+  expect(props()).toBe(writeProps({}));
+  await switched;
+  expect(log).toEqual(["choose no link"]);
+});
+
+test("links that cannot be read show nothing early and stay as they are", async () => {
+  const { main, props, stored } = await withLinks({ cust: "asha" });
+  for (const text of [stored()!, "{odd"]) {
+    pages = pages.map((each) => (each.id === "j1" ? { ...each, props: text } : each));
+    await store.restorePage("jobs");
+    store.set({ toast: null });
+    const saved = store.setLink("j1", main, "bilal", true);
+    expect(props()).toBe(text);
+    await saved;
+    expect([props(), stored()]).toEqual([text, text]);
+    expect(store.getState().toast).toMatchObject({ text: "no link" });
+  }
+});
+
+test("hiding the other side of a link says where to show it again, and Undo gives back the name it had", async () => {
+  const { other } = await withLinks();
+  const back = () => (readSchema(store.livePage("jobs")!.schema) as ReturnType<typeof newSchema>).columns.find((column) => column.id === "cust")!.back;
+  await store.editSchema("jobs", (now) => ({ ...now, columns: now.columns.map((column) => (column.id === "cust" ? { ...column, back: "Orders" } : column)) }));
+  await store.hideSide(other);
+  expect(back()).toBeNull();
+  expect(store.getState().toast).toMatchObject({ text: "Hid Orders. To see it again, choose “Show in customers” in the menu of the column Customer in jobs." });
+  const undo = store.getState().toast!.undo!;
+  undo();
+  await until(() => back() !== null);
+  expect([back(), store.getState().toast]).toEqual(["Orders", null]);
+  // Shown and renamed since: a late Undo leaves that name.
+  await store.editSchema("jobs", (now) => ({ ...now, columns: now.columns.map((column) => (column.id === "cust" ? { ...column, back: "Newer" } : column)) }));
+  undo();
+  await store.restorePage("jobs");
+  expect(back()).toBe("Newer");
+  // A failed save hides nothing and offers no Undo.
+  fail.setSchema = "disk full";
+  await store.hideSide(other);
+  expect([back(), store.getState().toast!.text, store.getState().toast!.undo]).toEqual(["Newer", "disk full", undefined]);
+  // Nor does an Undo go along into the notebook opened next.
+  fail.setSchema = "";
+  await store.hideSide(other);
+  expect(store.getState().toast!.undo).toBeFunction();
+  await store.changeFolder();
+  expect(store.getState().toast).toBeNull();
 });

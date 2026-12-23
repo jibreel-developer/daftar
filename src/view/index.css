@@ -128,7 +128,7 @@
   }
   /* The page keeps its selection while a menu or the sidebar has the focus, but only shows it
      while it is being written in or the text styles act on it. */
-  html:not(:has(#fmt:focus-within, .lkp)) .tiptap:not(.ProseMirror-focused) ::selection {
+  html:not(:has(#fmt:focus-within, .lkp:not(.links))) .tiptap:not(.ProseMirror-focused) ::selection {
     background: transparent;
   }
   :focus {
@@ -1121,9 +1121,40 @@
     background: var(--bg);
     margin-bottom: 4px;
   }
-  .lkp input:focus {
+  .lkp > input:focus {
     outline: 2px solid var(--accent);
     outline-offset: -1px;
+  }
+
+  /* The picker of a link cell. Its list scrolls, so the search field and the line under it always show. */
+  .pop.links {
+    display: flex;
+    flex-direction: column;
+  }
+  /* Above its cell it stays as high as it opened. A shorter list would move the search field while typing. */
+  .links[data-side="top"] {
+    min-height: min(var(--opened), var(--radix-popper-available-height));
+  }
+  .links > * {
+    flex: none;
+  }
+  .links ul {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+  /* The last column is kept free for Open, so that a second click on a row never lands on it. */
+  .links li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28px;
+    align-items: center;
+  }
+  /* A row in the trash has no box; its name stands under the others. */
+  .links li.gone {
+    display: flex;
+    gap: 10px;
+    min-height: 32px;
+    padding: 0 10px 0 28px;
   }
 
   /* ---------- dialogs ---------- */
@@ -1462,6 +1493,13 @@
   }
   .url:hover input,
   .url:focus-within input {
+    padding-right: 32px;
+  }
+  /* Linked rows. The names give way, the number of the others does not. */
+  .lnk {
+    gap: 6px;
+  }
+  .url .lnk {
     padding-right: 32px;
   }
   /* Select choices. Each look paints them from --pc (solid) or --dot. */

@@ -9,7 +9,7 @@ import { MAX_LENGTH, refsOf } from "./formula.ts";
 import { columnsOf, databasesOf } from "./links.ts";
 import {
   addChoices, ancestorsOf, canReadProps, childrenOf, convert, COVERS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
-  pageById, readProps, readSchema, schemaProblem, withCell, wordsOf, writeProps, writeSchema,
+  pageById, readProps, readSchema, schemaProblem, withCell, withLink, wordsOf, writeProps, writeSchema,
 } from "./pages.ts";
 import { EMPTY_DOC, findIn, foldQuery, pageText, plainText, propsText } from "./text.ts";
 
@@ -432,14 +432,12 @@ export const openNotebook = (folder: string) =>
           if (linked.parent !== at.target || linked.props == null) return yield* refuse(`this row is not in the database that ${nameOf(at)} links to.`);
         }
         if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are."); // As in setCell.
-        const values = readProps(page.props);
-        const stored = values[column] ?? [];
-        if (!isIdList(stored)) return yield* refuse(`the links of ${nameOf(at)} in this row cannot be read, so they were left as they are.`);
-        if (stored.includes(other) === on) return; // Already so: nothing is written, not even the time.
-        const next = on ? [...stored, other] : stored.filter((each) => each !== other);
-        const { [column]: _, ...rest } = values;
+        const next = withLink(page.props, column, other, on);
+        if (!next) return yield* refuse(`the links of ${nameOf(at)} in this row cannot be read, so they were left as they are.`);
+        const props = writeProps(next);
+        if (props === writeProps(readProps(page.props))) return; // Already so: nothing is written, not even the time.
         // The search text stays: links are not part of it.
-        yield* sql`UPDATE page SET props = ${writeProps(next.length > 0 ? { ...values, [column]: next } : rest)}, updated_at = ${Date.now()} WHERE id = ${row}`;
+        yield* sql`UPDATE page SET props = ${props}, updated_at = ${Date.now()} WHERE id = ${row}`;
       });
 
     /**
@@ -458,7 +456,7 @@ export const openNotebook = (folder: string) =>
         const rows = all.filter((row) => canReadProps(row.props));
         const values = rows.map((row) => readProps(row.props));
         // Everything that could lose data is refused here, before the first write.
-        const unsafe = columnProblem(pages, page, before, next, values);
+        const unsafe = columnProblem(pages, page, before, next, values, all.length - rows.length);
         if (unsafe) return yield* refuse(unsafe);
         const retyped = new Map<string, { from: DatabaseSchema["columns"][number]; to: DatabaseSchema["columns"][number] }>();
         const columns = next.columns.map((to) => {
@@ -597,9 +595,9 @@ const couldHold = (pages: readonly Page[], column: DataColumn, value: unknown) =
 /**
  * Why `next` must not replace a database's columns, or null. Type changes have no undo, so the ones
  * that would lose links, or blank amounts in a formula somewhere, are refused. `values` are every row's
- * stored values, rows in the trash included.
+ * stored values, rows in the trash included. `unreadable` counts the rows whose values cannot be read.
  */
-const columnProblem = (pages: readonly Page[], database: Page, before: DatabaseSchema, next: DatabaseSchema, values: readonly Record<string, unknown>[]) => {
+const columnProblem = (pages: readonly Page[], database: Page, before: DatabaseSchema, next: DatabaseSchema, values: readonly Record<string, unknown>[], unreadable: number) => {
   const retyped: DataColumn[] = [];
   for (const to of next.columns) {
     const from = before.columns.find((each) => each.id === to.id);
@@ -614,6 +612,9 @@ const columnProblem = (pages: readonly Page[], database: Page, before: DatabaseS
     const stored = values.filter((each) => Object.hasOwn(each, to.id)).map((each) => each[to.id]);
     if (from) {
       if (isWorkedOut(from)) return `${nameOf(to)} is a ${kindOf(from)} column, which keeps its type. Delete it and add a new column.`;
+      // Such a row may hold a value of the old type, which would stay behind under the new one.
+      if (unreadable > 0)
+        return `${unreadable} ${unreadable === 1 ? "row" : "rows"} of this database cannot be read (rows in the trash count too), so ${nameOf(to)} keeps its type.`;
       retyped.push(from);
       if (isWorkedOut(to) && stored.length > 0)
         return `${nameOf(to)} has values in ${stored.length} ${stored.length === 1 ? "row" : "rows"} (rows in the trash count too), so it cannot become a ${kindOf(to)} column. Add a new column.`;

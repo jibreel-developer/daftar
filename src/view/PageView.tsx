@@ -3,7 +3,7 @@ import type { Page } from "../api.ts";
 import { ancestorsOf, COVERS, type Cover, PAGE_ICONS, pageById } from "../pages.ts";
 import { cn } from "./cn.ts";
 import { PropList } from "./database/Cells.tsx";
-import { schemaOf } from "./database/data.ts";
+import { schemaOf, shownColumns } from "./database/data.ts";
 import { DatabasePage, rowsInView } from "./database/Database.tsx";
 import { Editor } from "./editor/Editor.tsx";
 import { Icon } from "./icons.tsx";
@@ -82,12 +82,14 @@ class Guard extends Component<{ children: ReactNode }, { error: unknown }> {
 
 /** The open page's own parts: title, last edit, a row's properties, and its text. */
 function PageBody({ page, open }: { page: Page; open: OpenPage }) {
-  const schema = schemaOf(databaseOf(page));
+  const pages = useStore((state) => state.pages);
+  const database = databaseOf(page);
+  const schema = schemaOf(database);
   return (
     <>
       <Title editable={open.doc !== null} onEnter={() => document.querySelector<HTMLElement>(".tiptap")?.focus()} />
       <Edited time={page.updatedAt} />
-      {schema && schema !== "unreadable" && <PropList row={page} columns={schema.columns} />}
+      {database && schema && schema !== "unreadable" && <PropList row={page} columns={shownColumns(pages, database.id, schema)} />}
       {open.doc ? <Editor doc={open.doc} /> : <CannotShow why={open.problem} />}
     </>
   );

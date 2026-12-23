@@ -1,11 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { type Choice, COLOURS, type Column, type DatabaseSchema, type Page, type Tab } from "../../api.ts";
 import type { Result } from "../../formula.ts";
-import { rowsOf } from "../../pages.ts";
+import { databasesOf, type Side, targetProblem } from "../../links.ts";
+import { pageById, rowsOf } from "../../pages.ts";
 import { cn } from "../cn.ts";
 import { isIme } from "../ime.ts";
-import { Icon } from "../icons.tsx";
-import { deleteColumn, editSchema, livePage, openPage, openRow, renamePage, titleOf, useStore } from "../store.ts";
+import { Icon, type IconName } from "../icons.tsx";
+import { deleteColumn, editSchema, hideSide, livePage, openPage, openRow, renamePage, titleOf, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -22,7 +23,7 @@ import {
 } from "../ui/menu.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { CellEditor, Pill, TYPES } from "./Cells.tsx";
-import { byColumn, cellOf, checkOf, columnIn, filtersOf, isNumeric, kindOf, numberText, resultOf, resultsOf, sameResults, schemaOf, shownRows, total } from "./data.ts";
+import { byColumn, cellOf, checkOf, columnIn, filtersOf, heldText, isNumeric, kindOf, type Links, linksOf, numberText, resultOf, resultsOf, sameLinks, sameResults, schemaOf, shownColumns, shownRows, total, turnInto } from "./data.ts";
 import { FormulaEditor, FormulaItem } from "./Formula.tsx";
 import { addRow, Board, Calendar, editTab } from "./Views.tsx";
 
@@ -85,7 +86,7 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
     );
   const tab = schema.tabs[view]; // The same object as `shown` above, by the schema cache.
   const filters = filtersOf(pages, page.id, schema, tab);
-  const sorted = view === "calendar" ? null : columnIn(schema, tab.sort?.column);
+  const sorted = view === "calendar" ? null : columnIn(shownColumns(pages, page.id, schema), tab.sort?.column);
   const narrowed = filters.length > 0 || !!query?.trim();
   const clearFilters = (sort: boolean) => {
     setQuery(null);
@@ -337,8 +338,10 @@ function Tick({ label, saved, change }: { label: string; saved: boolean; change:
 
 /** One column, ascending or descending, or no sort. The table's column menus change the same setting. */
 function SortMenu({ database, schema, view }: { database: string; schema: DatabaseSchema; view: View }) {
+  const pages = useStore((state) => state.pages);
+  const columns = shownColumns(pages, database, schema);
   const sort = schema.tabs[view].sort;
-  const column = columnIn(schema, sort?.column);
+  const column = columnIn(columns, sort?.column);
   /** Worked out from the sort as saved when the change gets its turn. */
   const sortBy = (next: (now: Tab["sort"]) => Tab["sort"]) => void editTab(database, view, (now) => ({ sort: next(now.sort) }));
   return (
@@ -349,7 +352,7 @@ function SortMenu({ database, schema, view }: { database: string; schema: Databa
       <DropdownMenuContent aria-label="Sort" align="end">
         <DropdownMenuLabel>Sort by</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={column?.id ?? ""} onValueChange={(id) => sortBy((now) => ({ column: id, desc: now?.column === id && now.desc }))}>
-          {schema.columns.map((each) => (
+          {columns.map((each) => (
             <DropdownMenuRadioItem key={each.id} value={each.id} icon={TYPES[each.type][1]}>
               {each.name || "Untitled"}
             </DropdownMenuRadioItem>
@@ -416,14 +419,15 @@ const WIDTHS: Record<Column["type"], number> = { title: 0, text: 180, url: 180, 
 type TableProps = { database: Page; schema: DatabaseSchema; rows: readonly Page[]; pages: readonly Page[]; today: string; add: () => void };
 function Table({ database, schema, rows, pages, today, add }: TableProps) {
   const current = useStore((state) => (state.panel && !state.narrow ? state.open?.id : null));
-  const { columns } = schema;
+  const columns = shownColumns(pages, database.id, schema);
   const tab = schema.tabs.table;
-  const sorted = columnIn(schema, tab.sort?.column);
+  const sorted = columnIn(columns, tab.sort?.column);
   // The same set until a column's kind changes, so that rows can compare it.
   const ids = columns.filter((column) => isNumeric(pages, database.id, column)).map((column) => column.id).join("\n");
   const numeric = useMemo(() => new Set(ids.split("\n")), [ids]);
   const formulas = columns.filter((column) => column.type === "formula");
   const results = rows.map((row) => resultsOf(pages, row, formulas, today));
+  const links = rows.map((row) => linksOf(pages, row, columns));
   return (
     <div className="scx">
       <table className="tbl" style={{ minWidth: Math.max(690, 240 + columns.reduce((sum, column) => sum + WIDTHS[column.type], 0)) }}>
@@ -441,7 +445,7 @@ function Table({ database, schema, rows, pages, today, add }: TableProps) {
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <Row key={row.id} row={row} columns={columns} numeric={numeric} results={results[i]!} current={row.id === current} />
+            <Row key={row.id} row={row} columns={columns} numeric={numeric} results={results[i]!} links={links[i]!} current={row.id === current} />
           ))}
           <tr>
             <td colSpan={columns.length}>
@@ -491,15 +495,16 @@ function FormulaSum({ pages, database, column, results }: { pages: readonly Page
   );
 }
 
-/** Each edit brings a whole new page list; a row draws again only when its own values, its results or the columns changed. */
+type RowProps = { row: Page; columns: readonly Side[]; numeric: ReadonlySet<string>; results: readonly Result[]; links: ReadonlyMap<string, Links>; current: boolean };
+/** Each edit brings a whole new page list; a row draws again only when its own values, its results, its links or the columns changed. */
 const Row = memo(
-  function Row({ row, columns, numeric, results, current }: { row: Page; columns: readonly Column[]; numeric: ReadonlySet<string>; results: readonly Result[]; current: boolean }) {
+  function Row({ row, columns, numeric, results, links, current }: RowProps) {
     let formulas = 0;
     return (
       <tr className={cn(current && "cur")} data-row={row.id}>
         {columns.map((column) => (
           <td key={column.id} className={cn(column.type === "title" && "nm", numeric.has(column.id) && "num")}>
-            <CellEditor row={row} column={column} area="t" result={column.type === "formula" ? results[formulas++] : undefined} />
+            <CellEditor row={row} column={column} area="t" result={column.type === "formula" ? results[formulas++] : undefined} links={links.get(column.id)} />
             {column.type === "title" && (
               <button type="button" className="btn sec" aria-label={`Open ${titleOf(row)}`} onClick={() => openRow(row.id)}>
                 Open
@@ -510,7 +515,7 @@ const Row = memo(
       </tr>
     );
   },
-  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.columns === b.columns && a.numeric === b.numeric && a.current === b.current && sameResults(a.results, b.results),
+  (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.columns === b.columns && a.numeric === b.numeric && a.current === b.current && sameResults(a.results, b.results) && sameLinks(a.links, b.links),
 );
 
 const newId = () => crypto.randomUUID();
@@ -522,7 +527,8 @@ let draggedColumn: string | null = null;
 type HeaderProps = {
   database: string;
   schema: DatabaseSchema;
-  column: Column;
+  /** An own column, or the other side of a link, whose name is kept in the database it comes from. */
+  column: Side;
   pages: readonly Page[];
   /** The first row shown: the formula editor shows its result. */
   first: Page | undefined;
@@ -538,6 +544,7 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
   const wasOpen = useRef(false);
   const then = useRef<(() => void) | null>(null);
   const [name, icon] = [column.name || "Untitled", TYPES[column.type][1]];
+  const otherSide = column.from !== undefined;
   const check = column.type === "formula" ? checkOf(pages, database, column.id) : null;
 
   // Each change works on the schema as saved when its turn comes, never on what this header was drawn with.
@@ -547,6 +554,14 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
       ...now,
       columns: now.columns.map((each) => (each.id === column.id ? { ...each, ...(typeof patch === "function" ? patch(each) : patch) } : each)),
     }));
+  const rename = (name: string) => (otherSide ? editBack(name) : change({ name }));
+  /** Names the other side of this link, which also shows it. It is stored with the main column. */
+  const editBack = (back: string) =>
+    editSchema(column.from ?? database, (now) => ({ ...now, columns: now.columns.map((each) => (each.id === column.id ? { ...each, back } : each)) }));
+  const linkTo = (target: string) => edit((now) => {
+    const at = now.columns.find((each) => each.id === column.id);
+    return at ? turnInto(now, { id: at.id, name: at.name, type: "relation", target, back: livePage(database)?.title ?? "" }) : now;
+  });
   const sortBy = (next: typeof sort) => edit((now) => ({ ...now, tabs: { ...now.tabs, table: { ...now.tabs.table, sort: next } } }));
   const retype = (type: Column["type"]) =>
     change((now) => ({ type, ...(type === "number" && !now.format && { format: "plain" }), ...((type === "select" || type === "multi") && !now.choices && { choices: [] }) }));
@@ -585,7 +600,7 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
       aria-sort={sort ? (sort.desc ? "descending" : "ascending") : undefined}
       // The cell drags, not its button, as a board card and a sidebar row do: WebKit drops nothing on a header
       // whose draggable button is both the thing dragged and the thing under the pointer.
-      draggable={!renaming}
+      draggable={!renaming && !otherSide}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData("application/x-daftar-column", column.id); // WebKit does not start a drag without data.
@@ -617,8 +632,9 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
         void edit((now) => {
           const from = now.columns.findIndex((each) => each.id === id);
           const to = now.columns.findIndex((each) => each.id === column.id);
-          if (from < 0 || to < 0) return now;
+          if (from < 0) return now;
           const rest = now.columns.toSpliced(from, 1);
+          if (to < 0) return { ...now, columns: [...rest, now.columns[from]!] }; // On an other side, which come after all own ones.
           return { ...now, columns: rest.toSpliced(rest.findIndex((each) => each.id === column.id) + (from < to ? 1 : 0), 0, now.columns[from]!) };
         });
       }}
@@ -636,7 +652,7 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
           onBlur={(event) => {
             setRenaming(false);
             const next = event.currentTarget.value.trim();
-            if (next && next !== column.name) void change({ name: next });
+            if (next && next !== column.name) void rename(next);
           }}
           onKeyDown={(event) => {
             if (isIme(event.nativeEvent)) return;
@@ -699,7 +715,17 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
               <DropdownMenuItem icon="pencil" onSelect={() => (then.current = () => setRenaming(true))}>
                 Rename
               </DropdownMenuItem>
-              {column.type !== "title" && column.type !== "formula" && (
+              {column.type === "relation" && !otherSide && column.back === null && targetProblem(pages, column.target) === null && (
+                <DropdownMenuItem icon={icon} onSelect={() => void editBack(livePage(database)?.title ?? "")}>
+                  {`Show in ${titleOf(pageById(pages, column.target!)!)}`}
+                </DropdownMenuItem>
+              )}
+              {otherSide && (
+                <DropdownMenuItem icon="x" onSelect={() => void hideSide(column)}>
+                  Hide in this database
+                </DropdownMenuItem>
+              )}
+              {column.type !== "title" && column.type !== "formula" && column.type !== "relation" && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger icon={icon}>Type</DropdownMenuSubTrigger>
                   <DropdownMenuSubContent aria-label="Type">
@@ -714,6 +740,7 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
                     </DropdownMenuRadioGroup>
                     {/* Not one of the radio items: choosing it changes nothing yet, it opens the editor. */}
                     <FormulaItem database={database} column={column} onSelect={() => (then.current = () => setEditing("formula"))} />
+                    <LinkItem database={database} column={column} pick={(target) => void linkTo(target)} />
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
@@ -738,16 +765,20 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
                   Edit choices
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem icon="left" disabled={at === 0} onSelect={() => (then.current = () => void move(-1))}>
-                Move left
-              </DropdownMenuItem>
-              <DropdownMenuItem icon="right" disabled={at === schema.columns.length - 1} onSelect={() => (then.current = () => void move(1))}>
-                Move right
-              </DropdownMenuItem>
-              <DropdownMenuItem icon="plus" onSelect={() => (then.current = () => void addColumn())}>
-                Add a column
-              </DropdownMenuItem>
-              {column.type !== "title" && (
+              {!otherSide && (
+                <>
+                  <DropdownMenuItem icon="left" disabled={at === 0} onSelect={() => (then.current = () => void move(-1))}>
+                    Move left
+                  </DropdownMenuItem>
+                  <DropdownMenuItem icon="right" disabled={at === schema.columns.length - 1} onSelect={() => (then.current = () => void move(1))}>
+                    Move right
+                  </DropdownMenuItem>
+                  <DropdownMenuItem icon="plus" onSelect={() => (then.current = () => void addColumn())}>
+                    Add a column
+                  </DropdownMenuItem>
+                </>
+              )}
+              {column.type !== "title" && !otherSide && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem icon="trash" danger onSelect={() => deleteColumn(database, column.id)}>
@@ -775,6 +806,46 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
         </Popover>
       )}
     </th>
+  );
+}
+
+/** Link to database in the Type menu, with the other databases. Refused like Formula, with the reason under it. */
+function LinkItem({ database, column, pick }: { database: string; column: Column; pick: (target: string) => void }) {
+  const pages = useStore((state) => state.pages);
+  const why = useId();
+  const [label, icon] = TYPES.relation;
+  const others = databasesOf(pages).flatMap((id) => (id === database ? [] : (livePage(id) ?? [])));
+  const held = heldText(pages, database, column.id);
+  if (others.length === 0 || held)
+    return (
+      <>
+        <DropdownMenuItem icon={icon} aria-disabled aria-describedby={why} onSelect={(event) => event.preventDefault()}>
+          {label}
+        </DropdownMenuItem>
+        <div id={why} className="gl why">
+          {others.length === 0 ? (
+            "There is no other database yet."
+          ) : (
+            <>
+              {/* Formula's reason stands right above. */}
+              <span aria-hidden="true">A link needs one too.</span>
+              <span className="sr-only">A link needs an empty column. {held}</span>
+            </>
+          )}
+        </div>
+      </>
+    );
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon={icon}>{label}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent aria-label={label}>
+        {others.map((page) => (
+          <DropdownMenuItem key={page.id} icon={page.icon as IconName} onSelect={() => pick(page.id)}>
+            {titleOf(page)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }
 

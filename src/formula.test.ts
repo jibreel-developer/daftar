@@ -653,6 +653,26 @@ test("stored by id, shown by name, and back again, with odd names", () => {
   expect(fromNames(pages, "j", `[Qty [box]]] + ${"1 + ".repeat(600)}1`)).toEqual({ error: "Longer than 2,000 characters" });
 });
 
+test("a name shared with a hidden other side is refused, and says which one is hidden and where to show it", () => {
+  const items = database("i", "Items", [text("own", "Jobs")]);
+  const jobs = (...columns: Column[]) => database("j", "Jobs", columns);
+  const where = "“Show in Items” in the menu of the column Item in Jobs. Then rename one.";
+  const one = `Two columns are called Jobs. One is hidden. To see it, choose ${where}`;
+  const pages = [items, jobs(link("item", "i", null, "Item"))];
+  expect(fromNames(pages, "i", "[Jobs]")).toEqual({ error: one });
+  expect(fromNames(pages, "i", "count([Jobs])")).toEqual({ error: one });
+  // Across a link the hidden one is a column of the linked database.
+  expect(fromNames([...pages, database("o", "Orders", [link("what", "i", null, "What")])], "o", "[What].[Jobs]")).toEqual({ error: one });
+  // Two links from one database: one shown, then both hidden, then both shown.
+  const two = (first: string | null, second: string | null) => fromNames([database("i", "Items", []), jobs(link("item", "i", first, "Item"), link("spare", "i", second, "Spare"))], "i", "count([Jobs])");
+  expect(two(null, "Jobs")).toEqual({ error: one });
+  expect(two(null, null)).toEqual({ error: `Two columns are called Jobs. They are hidden. To see one, choose ${where}` });
+  expect(two("Jobs", "Jobs")).toEqual({ error: "Two columns are called Jobs. Rename one." });
+  // Two that can be seen: the hidden third is not what stands in the way.
+  const three = [database("i", "Items", [text("a", "Jobs"), text("b", "Jobs")]), jobs(link("item", "i", null, "Item"))];
+  expect(fromNames(three, "i", "[Jobs]")).toEqual({ error: "Two columns are called Jobs. Rename one." });
+});
+
 test("curly quotes around a text work like straight ones, and are kept as typed", () => {
   const pages = [database("j", "Jobs", [number("q", undefined, "Qty"), number("w", undefined, "The “big” one")])];
   const round = (stored: string, names: string) => {
