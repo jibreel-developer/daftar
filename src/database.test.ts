@@ -649,6 +649,17 @@ test("no notebook upgrade: a stage 2 notebook keeps its bytes, and old values re
         expect(propsOf(pages, row2)).toEqual({ link: "not a list" });
       }),
     );
+    // A linked database made by a newer Daftar shows no rows here, so none is added; one can still be taken away.
+    const newer = new Database(file);
+    newer.run("UPDATE page SET schema = '{\"v\":99}' WHERE id = ?", [other]);
+    newer.close();
+    await session((notes) =>
+      Effect.gen(function* () {
+        const pages = yield* notes.setLink(made.row, "link", r1, false);
+        expect(propsOf(pages, made.row).link).toEqual([r2]);
+        expect(yield* refusal(notes, notes.setLink(made.row, "link", r1, true))).toContain("cannot be shown");
+      }),
+    );
     const end = new Database(file, { readonly: true });
     expect(end.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
     end.close();

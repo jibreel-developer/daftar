@@ -46,7 +46,8 @@ export const addRow = async (database: string, view: View, set: Record<string, C
       if (column.type === "formula") formulas.push(column.id);
       else values[column.id] = column.type === "multi" ? [ticked[0] as string] : ticked[0]!;
     }
-  if (formulas.length) await editTab(database, view, (now) => ({ filter: Object.fromEntries(Object.entries(now.filter).filter(([id]) => !formulas.includes(id))) }));
+  // Not awaited: the row takes its turn right after it, and both belong to the notebook that is open now.
+  if (formulas.length) void editTab(database, view, (now) => ({ filter: Object.fromEntries(Object.entries(now.filter).filter(([id]) => !formulas.includes(id))) }));
   const row = await newRow(database);
   if (row) for (const [column, value] of Object.entries({ ...values, ...set })) void setCell(row, column, value);
   return row;
@@ -131,7 +132,7 @@ export function Board({ database, schema, rows, cleared }: Props) {
   ];
   const n = all.length;
   return (
-    <div className="scx" style={{ flex: 1, display: "flex", padding: "0 4px", margin: "0 -4px" }}>
+    <div className="scx lanes" style={{ flex: 1, display: "flex", padding: "0 4px", margin: "0 -4px" }}>
       <div
         className="board"
         style={{

@@ -73,13 +73,13 @@ export function Sidebar() {
       </div>
       <Tree />
       <div className="foot">
-        <button type="button" onClick={() => set({ dialog: "trash" })}>
+        <button type="button" className="fb" onClick={() => set({ dialog: "trash" })}>
           <Icon name="trash" />
           <span>Trash</span>
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" id="book" title={folder}>
+            <button type="button" id="book" className="fb" title={folder}>
               <Icon name="folder" />
               <span className="cut">{folder.split("/").at(-1)}</span>
               <Icon name="down" />

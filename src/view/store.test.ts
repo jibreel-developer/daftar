@@ -300,6 +300,41 @@ test("a cell never lands in the notebook that is opened next", async () => {
   expect(log).toEqual(["choose disk full", "cell /notes t"]); // Which the engine refuses: that notebook is closed.
 });
 
+test("what was asked for in one notebook does not happen in the next, whose copies have the same ids", async () => {
+  await withRow();
+  void store.setCell("row", "n", 2);
+  const switched = store.changeFolder(); // Waits for the cell.
+  const asked = [store.trashPage("b"), store.deleteForever("b"), store.changePage("b", { icon: "sun" }), store.movePage("b", "a", null), store.newPage(), store.openPage("b")];
+  const database = store.newDatabase();
+  expect(store.getState().folder).toBe("/notes");
+  await Promise.all([switched, ...asked]);
+  expect([store.getState().folder, await database]).toEqual(["/copy", null]);
+  expect(pages.find((each) => each.id === "b")).toEqual(page("b"));
+  expect(store.getState().toast).toBeNull();
+  await store.trashPage("b"); // Asked for here, it does.
+  expect(pages.find((each) => each.id === "b")!.deletedAt).toBe(1);
+});
+
+test("changing the notebook takes away an Undo, but not the reason why a save failed", async () => {
+  await withRow();
+  await store.trashPage("b");
+  expect(store.getState().toast?.undo).toBeDefined();
+  await store.changeFolder();
+  expect(store.getState().toast).toBeNull();
+  fail.setCell = "disk full";
+  await store.setCell("row", "n", 2);
+  await store.changeFolder();
+  expect(store.getState().toast).toMatchObject({ text: "disk full" });
+});
+
+test("closing is answered also when another notebook was opened while it waited", async () => {
+  const switched = store.changeFolder();
+  close.resolve();
+  await switched;
+  await until(() => log.includes("flushed null"));
+  expect(store.getState().folder).toBe("/copy");
+});
+
 /**
  * Customers a and b, and jobs j1 and j2 with a number `n` and links in `cust`. The jobs are sorted and filtered,
  * which must not keep a link from showing at once. Gives both sides of the link, and a job's values.

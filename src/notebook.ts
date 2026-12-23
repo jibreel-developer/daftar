@@ -430,6 +430,7 @@ export const openNotebook = (folder: string) =>
           if (!linked) return yield* refuse("the row to link no longer exists.");
           if (!isAlive(pages, linked)) return yield* refuse("the row to link is in the trash.");
           if (linked.parent !== at.target || linked.props == null) return yield* refuse(`this row is not in the database that ${nameOf(at)} links to.`);
+          yield* databaseOf(pageById(pages, at.target)!); // Not into one that this app cannot read, which shows no links.
         }
         if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are."); // As in setCell.
         const next = withLink(page.props, column, other, on);

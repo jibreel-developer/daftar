@@ -147,10 +147,15 @@ export const bodyEdited = () => saver?.edited();
 let toasts = 0;
 export const toast = (text: string, undo?: () => void) => set({ toast: { text, ...(undo && { undo }), key: ++toasts } });
 
-/** Anything that opens, leaves or changes pages waits for its turn, so two clicks cannot interleave. */
+/**
+ * Anything that opens, leaves or changes pages waits for its turn, so two clicks cannot interleave.
+ * What was asked for in one notebook is dropped when another one is open by then: a copy has the same ids,
+ * and the page would be deleted there. `inAny` is for work that knows its own notebook, or has none.
+ */
 let turn: Promise<unknown> = Promise.resolve();
-const inTurn = (work: () => Promise<unknown>) => {
-  const done = turn.then(work).catch((error) => {
+const inTurn = (work: () => Promise<unknown>, inAny = false) => {
+  const { folder } = state;
+  const done = turn.then(() => (inAny || state.folder === folder ? work() : undefined)).catch((error) => {
     unlock();
     toast(messageOf(error));
   });
@@ -429,7 +434,7 @@ export const setCell = (id: string, column: string, value: Cell) => {
   // With its notebook: another one may be open by the time it is saved, and a copy has the same ids.
   cells.push({ folder: state.folder!, id, column, value, shown });
   if (shown) setPages(onDisk);
-  return inTurn(saveCells);
+  return inTurn(saveCells, true);
 };
 /**
  * Adds or takes away one link of a row, from either side of the column. One link at a time and never a list, so
@@ -441,7 +446,7 @@ export const setLink = async (row: string, side: Side, other: string, on: boolea
   const [id, to] = side.from === undefined ? [row, other] : [other, row]; // Only the main side is stored.
   cells.push({ folder: state.folder!, id, column: side.id, other: to, on, shown: true });
   setPages(onDisk);
-  await inTurn(saveCells);
+  await inTurn(saveCells, true);
 };
 /** Cell values and links not on disk yet, in the order they were made. Leaving a page saves them in its own turn. */
 const cells: ({ folder: string; id: string; column: string; shown: boolean } & ({ value: Cell } | { other: string; on: boolean }))[] = [];
@@ -628,8 +633,9 @@ export const focusBehind = () => {
 const openWorkspace = async ({ folder, pages, settings, notice }: Workspace) => {
   renames.clear(); // Saved, or given up on when the user was asked.
   onDisk = pages;
-  // No toast stays: its Undo would act on this notebook, and a copy has the same ids.
-  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), dialog: null, toast: null });
+  // No Undo stays: it would act on this notebook, and a copy has the same ids. Why a save failed must still be read.
+  const toast = state.toast?.undo ? null : state.toast;
+  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), dialog: null, toast });
   await show(livePage(settings.lastPage)?.id ?? childrenOf(pages, null)[0]?.id ?? null);
 };
 
@@ -707,7 +713,7 @@ const answerCloseRequest = async () => {
       failed = problem;
     }
     unlock();
-  });
+  }, true);
   if (failed) throw failed;
 };
 

@@ -877,3 +877,38 @@ test("the count of linked rows travels too: one empty job under three customers 
   expect(at(pages, "north", "plain")).toMatchObject({ text: "2", note: "1 of 3 linked rows is empty" });
   expect(at(pages, "south", "total")).toMatchObject({ text: "0", note: null, skipped: null }); // No linked rows, nothing to tell.
 });
+
+test("a value pulled from above many totals shares their list, and adding to it changes no other cell", () => {
+  const pages = [
+    database("r", "Regions", [formula("total", "sum({region}.{total})")]),
+    database("c", "Customers", [link("region", "r", "Customers"), formula("total", "sum({customer}.{amount})"), formula("above", "{region}.{total}")]),
+    database("j", "Jobs", [
+      link("customer", "c", "Jobs"),
+      link("parts", "p", "Jobs"),
+      number("amount"),
+      formula("share", "{amount} / {customer}.{above} * 100"),
+      formula("more", "{share} + sum({parts}.{cost})"),
+      formula("both", "{share} + {share} + {customer}.{above}"),
+    ]),
+    database("p", "Parts", [number("cost")]),
+    row("north", "r"),
+    row("ravi", "c", { region: ["north"] }),
+    row("asha", "c", { region: ["north"] }),
+    row("j1", "j", { customer: ["ravi"], parts: ["p1", "p2"], amount: 50 }),
+    row("j2", "j", { customer: ["asha"], amount: 150 }),
+    row("j3", "j", { customer: ["asha"] }),
+    row("p1", "p", { cost: 5 }),
+    row("p2", "p"),
+  ];
+  const above = at(pages, "north", "total");
+  expect(above).toMatchObject({ text: "200", note: "1 of 3 linked rows is empty" });
+  // The links read above: three totals. Every job takes that list as it is, since a copy in each of 2,000 rows is slow.
+  expect(at(pages, "j1", "share")).toMatchObject({ text: "25", note: "1 of 3 linked rows is empty" });
+  expect(at(pages, "j1", "share").skipped).toBe(above.skipped);
+  expect(at(pages, "j1", "both").skipped).toBe(above.skipped);
+  // A total of its own goes into a list of its own.
+  expect(at(pages, "j1", "more")).toMatchObject({ text: "30", note: "2 of 5 linked rows are empty" });
+  expect(above.skipped!.size).toBe(3);
+  expect(at(pages, "j2", "share")).toMatchObject({ text: "75", note: "1 of 3 linked rows is empty" });
+  expect(at(pages, "j2", "more")).toMatchObject({ text: "75", note: "1 of 3 linked rows is empty" });
+});

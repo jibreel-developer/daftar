@@ -83,9 +83,9 @@ const NO_RESULTS: readonly Result[] = [];
 /** A row's results, in the order of the formula columns given. */
 export const resultsOf = (pages: readonly Page[], row: Page, formulas: readonly Column[], today: string): readonly Result[] =>
   formulas.length ? formulas.map((column) => resultOf(pages, row, column, today)) : NO_RESULTS;
-/** Whether two lists of results look the same. Every edit makes new ones, also for rows it did not touch. */
-export const sameResults = (a: readonly Result[], b: readonly Result[]) =>
-  a === b || (a.length === b.length && a.every((each, i) => each.kind === b[i]!.kind && each.note === b[i]!.note && resultText(each) === resultText(b[i]!)));
+/** Whether two results look the same. Every edit makes new ones, also for rows it did not touch. */
+export const sameResult = (a: Result, b: Result) => a === b || (a.kind === b.kind && a.note === b.note && resultText(a) === resultText(b));
+export const sameResults = (a: readonly Result[], b: readonly Result[]) => a === b || (a.length === b.length && a.every((each, i) => sameResult(each, b[i]!)));
 
 /** What a cell shows of its links: the first names, how many there are, and why there are none to show. */
 export type Links = { names: readonly string[]; count: number; problem: string | null };
@@ -103,13 +103,14 @@ export const linksOf = (pages: readonly Page[], row: Page, columns: readonly Sid
   }
   return found ?? NO_LINKS;
 };
+export const sameLink = (a: Links, b: Links) => a.count === b.count && a.problem === b.problem && a.names.every((name, i) => name === b.names[i]);
 /** Whether the link cells of a row look the same. A linked row may have been renamed or deleted, which the row itself does not tell. */
 export const sameLinks = (a: ReadonlyMap<string, Links>, b: ReadonlyMap<string, Links>) => {
   if (a === b) return true;
   if (a.size !== b.size) return false;
-  for (const [column, { names, count, problem }] of a) {
+  for (const [column, links] of a) {
     const other = b.get(column);
-    if (!other || other.count !== count || other.problem !== problem || other.names.some((name, i) => name !== names[i])) return false;
+    if (!other || !sameLink(links, other)) return false;
   }
   return true;
 };

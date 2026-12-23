@@ -448,13 +448,21 @@ type Value = Exact | string | number | boolean | null;
  */
 export type Skipped = ReadonlyMap<string, { readonly link: string; readonly empty: ReadonlySet<string>; readonly linked: number }>;
 const NO_ROWS: ReadonlySet<string> = new Set();
+const NONE_SKIPPED: Skipped = new Map();
 /** Adds a total to what a cell has read so far. A set already there may belong to a kept result, so it is never changed. */
 const skip = (at: At, key: string, link: string, empty: ReadonlySet<string>, linked: number) => {
-  const known = at.skipped.get(key)?.empty ?? NO_ROWS;
-  at.skipped.set(key, { link, empty: known.size === 0 ? empty : empty.size === 0 ? known : new Set([...known, ...empty]), linked });
+  at.own ??= new Map(at.skipped);
+  at.skipped = at.own;
+  const known = at.own.get(key)?.empty ?? NO_ROWS;
+  at.own.set(key, { link, empty: known.size === 0 ? empty : empty.size === 0 ? known : new Set([...known, ...empty]), linked });
 };
-/** The row being worked out. `skipped` fills as totals are read, and ends up on the result. */
-type At = { row: Page; today: number; skipped: Map<string, { readonly link: string; readonly empty: ReadonlySet<string>; readonly linked: number }> };
+/** Adds all the totals that another cell read. The first ones are taken as they are, not copied: every row may pull one value that sits above thousands of totals. */
+const skipAll = (at: At, all: Skipped) => {
+  if (at.skipped.size === 0) at.skipped = all;
+  else if (at.skipped !== all) for (const [key, { link, empty, linked }] of all) skip(at, key, link, empty, linked);
+};
+/** The row being worked out. `skipped` fills as totals are read, and ends up on the result. `own` is the same map once this row has one that it may change. */
+type At = { row: Page; today: number; skipped: Skipped; own: Map<string, { readonly link: string; readonly empty: ReadonlySet<string>; readonly linked: number }> | null };
 
 /** A piece of a formula, checked: its kind is known before any row is read. */
 type Part = {
@@ -546,7 +554,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
           read: (row, at) => {
             const result = work(book, row, column.id, at.today);
             if (result.kind === "error") fail(result.message); // An error passes on to everything that uses it.
-            if (result.skipped) for (const [key, { link, empty, linked }] of result.skipped) skip(at, key, link, empty, linked);
+            if (result.skipped) skipAll(at, result.skipped);
             if (result.kind === "number") return result.exact; // Rounded as shown, so totals match the visible rows.
             return result.kind === "text" ? result.text : result.kind === "date" ? dayOf(result.day) : result.kind === "bool" ? result.yes : emptyOf(kind);
           },
@@ -963,13 +971,22 @@ const errorOf = (message: string): Result => ({ kind: "error", message, note: nu
 /** 10,00,000 crore. */
 const LIMIT = 10n ** 13n;
 
-const finish = (checked: Exclude<Checked, { error: string }>, value: Value, all: Skipped): Result => {
-  const skipped = all.size > 0 ? all : null;
+/** Kept, because many cells may share one map. */
+const notes = new WeakMap<Skipped, string | null>();
+const noteOf = (all: Skipped): string | null => {
+  const known = notes.get(all);
+  if (known !== undefined) return known;
   // Only the links that have an empty row somewhere are told: all their linked rows, and how many of those are empty.
   const told = new Set([...all.values()].filter((each) => each.empty.size > 0).map((each) => each.link));
   let [empty, linked] = [0, 0];
   for (const each of all.values()) if (told.has(each.link)) [empty, linked] = [empty + each.empty.size, linked + each.linked];
-  const more = { note: empty > 0 ? `${empty} of ${linked} linked rows ${empty === 1 ? "is" : "are"} empty` : null, skipped };
+  const note = empty > 0 ? `${empty} of ${linked} linked rows ${empty === 1 ? "is" : "are"} empty` : null;
+  notes.set(all, note);
+  return note;
+};
+
+const finish = (checked: Exclude<Checked, { error: string }>, value: Value, all: Skipped): Result => {
+  const more = all.size > 0 ? { note: noteOf(all), skipped: all } : { note: null, skipped: null };
   if (value === null || value === "") return { kind: "empty", ...more };
   switch (checked.kind) {
     case "number": {
@@ -998,7 +1015,7 @@ const work = (book: Book, row: Page, column: string, today: number): Result => {
   if (!checked) result = errorOf("Not a formula");
   else if ("error" in checked) result = errorOf(checked.error);
   else {
-    const at: At = { row, today, skipped: new Map() };
+    const at: At = { row, today, skipped: NONE_SKIPPED, own: null };
     try {
       result = finish(checked, checked.run(at), at.skipped);
     } catch (thrown) {

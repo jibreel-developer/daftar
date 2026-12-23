@@ -13,6 +13,21 @@ for (const type of ["click", "auxclick"])
   document.addEventListener(type, (event) => (event.target as Element).closest("a") && event.preventDefault());
 for (const type of ["dragover", "drop"]) document.addEventListener(type, (event) => event.preventDefault());
 
+// Enter held down on a button or a title that opens a page or moves on must not go on in the text that then has the
+// focus, where it would add empty lines. In the text or in the cells of a table it may repeat.
+let pressed: EventTarget | null = null;
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (!event.repeat) pressed = event.target;
+    else if (event.key === "Enter" && event.target !== pressed && (event.target as HTMLElement).isContentEditable) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },
+  true,
+);
+
 // The menu bar has these too. WebKit offers a key to the page first, and to the menu only if it is not used here.
 document.addEventListener("keydown", (event) => {
   document.documentElement.toggleAttribute("data-keys", true); // Nothing moves when the keyboard asks for it.

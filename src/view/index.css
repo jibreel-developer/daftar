@@ -185,6 +185,9 @@
     font-weight: 600;
     white-space: nowrap;
   }
+  .btn:hover {
+    background: var(--hover);
+  }
   .btn.pri {
     background: var(--fill);
     color: #fff;
@@ -194,9 +197,6 @@
   }
   .btn.sec {
     box-shadow: inset 0 0 0 1px var(--line2);
-  }
-  .btn.sec:hover {
-    background: var(--hover);
   }
   .btn.danger {
     background: light-dark(#a32f28, #b23e36);
@@ -1143,6 +1143,10 @@
     min-height: 0;
     overflow: auto;
   }
+  /* The list scrolls, so it would cut a ring that stands outside the button. */
+  .links .ib:focus-visible {
+    outline-offset: -2px;
+  }
   /* The last column is kept free for Open, so that a second click on a row never lands on it. */
   .links li {
     display: grid;
@@ -1344,6 +1348,7 @@
     }
   }
   #toast button {
+    flex: none; /* A long message wraps, "Undo" does not. */
     font-weight: 600;
     padding: 2px 8px;
     margin-right: -8px;
@@ -1669,6 +1674,9 @@
       animation-range: calc(100% - 32px) 100%;
     }
   }
+  .scx.lanes::after {
+    right: -4px; /* Over the 4 px the board has for its rings. */
+  }
   .tbl {
     border-collapse: separate;
     border-spacing: 0;
@@ -1773,6 +1781,14 @@
   }
   .new:focus-visible {
     outline-offset: -2px;
+  }
+  /* In a table that scrolls sideways its label stays in sight. */
+  .tbl .new > * {
+    position: sticky;
+    left: 10px;
+  }
+  .tbl .new > span {
+    left: 34px;
   }
   .tbl tfoot td {
     border: 0;
@@ -1888,7 +1904,7 @@
   }
   .card .m {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) fit-content(50%); /* Never the whole row: a long second value would hide the first. */
     gap: 2px 8px;
     line-height: 22px;
     color: var(--muted);
@@ -2566,8 +2582,10 @@
     }
   }
 
-  /* Nothing moves when the keyboard asked for it, or when the Mac is set to less motion. */
-  [data-keys] :is(*, *::before, *::after) {
+  /* Nothing moves when the keyboard asked for it, or when the Mac is set to less motion.
+     Everything that moves is named here, by class or id. With `*` or a tag such as `button`, the first key after a
+     click works out the style of every cell again, which takes over 100 ms in a table of 2,000 rows. */
+  [data-keys] :is(.btn, .ib, .mi, .fb, #find, .row, .row .go, .row .arr svg, .pop, #panel, #toast) {
     transition: none !important;
   }
   @media (prefers-reduced-motion: reduce) {

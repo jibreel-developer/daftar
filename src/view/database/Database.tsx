@@ -23,7 +23,7 @@ import {
 } from "../ui/menu.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { CellEditor, Pill, TYPES } from "./Cells.tsx";
-import { byColumn, cellOf, checkOf, columnIn, filtersOf, heldText, isNumeric, kindOf, type Links, linksOf, numberText, resultOf, resultsOf, sameLinks, sameResults, schemaOf, shownColumns, shownRows, total, turnInto } from "./data.ts";
+import { byColumn, cellOf, checkOf, columnIn, filtersOf, heldText, isNumeric, kindOf, type Links, linksOf, numberText, resultOf, resultsOf, sameLink, sameLinks, sameResult, sameResults, schemaOf, shownColumns, shownRows, total, turnInto } from "./data.ts";
 import { FormulaEditor, FormulaItem } from "./Formula.tsx";
 import { addRow, Board, Calendar, editTab } from "./Views.tsx";
 
@@ -451,7 +451,7 @@ function Table({ database, schema, rows, pages, today, add }: TableProps) {
             <td colSpan={columns.length}>
               <button type="button" className="new" aria-label="New row" onClick={add}>
                 <Icon name="plus" />
-                New
+                <span>New</span>
               </button>
             </td>
           </tr>
@@ -495,6 +495,17 @@ function FormulaSum({ pages, database, column, results }: { pages: readonly Page
   );
 }
 
+/** One value can stand in every row, such as a share of a total. Then every row draws again, but only the cell that shows it. */
+const Cell = memo(
+  CellEditor,
+  (a, b) =>
+    a.row.props === b.row.props &&
+    a.row.title === b.row.title &&
+    a.column === b.column &&
+    (a.result === b.result || (!!a.result && !!b.result && sameResult(a.result, b.result))) &&
+    (a.links === b.links || (!!a.links && !!b.links && sameLink(a.links, b.links))),
+);
+
 type RowProps = { row: Page; columns: readonly Side[]; numeric: ReadonlySet<string>; results: readonly Result[]; links: ReadonlyMap<string, Links>; current: boolean };
 /** Each edit brings a whole new page list; a row draws again only when its own values, its results, its links or the columns changed. */
 const Row = memo(
@@ -504,7 +515,7 @@ const Row = memo(
       <tr className={cn(current && "cur")} data-row={row.id}>
         {columns.map((column) => (
           <td key={column.id} className={cn(column.type === "title" && "nm", numeric.has(column.id) && "num")}>
-            <CellEditor row={row} column={column} area="t" result={column.type === "formula" ? results[formulas++] : undefined} links={links.get(column.id)} />
+            <Cell row={row} column={column} area="t" result={column.type === "formula" ? results[formulas++] : undefined} links={links.get(column.id)} />
             {column.type === "title" && (
               <button type="button" className="btn sec" aria-label={`Open ${titleOf(row)}`} onClick={() => openRow(row.id)}>
                 Open
