@@ -146,6 +146,12 @@ export const canReadProps = (text: string) => {
   return typeof values === "object" && values !== null && !Array.isArray(values);
 };
 export const writeProps = (values: Json) => JSON.stringify({ v: JSON_FORMAT, values });
+/** A row's values with one cell changed; null empties it. The engine saves these and the view shows them meanwhile. */
+export const withCell = (text: string | null | undefined, column: string, value: Cell): Json => {
+  const values = { ...readProps(text), [column]: value };
+  if (value === null) delete values[column];
+  return values;
+};
 
 // Every edit sends a fresh page list, so parsed JSON is kept by its text: unchanged rows parse once.
 // ponytail: cleared when it grows, not LRU; fine for a few thousand rows.

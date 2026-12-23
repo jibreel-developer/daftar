@@ -21,7 +21,12 @@ const gcd = (a: bigint, b: bigint) => {
   // Amounts are small, and plain numbers are many times quicker here than BigInts.
   if (a <= SAFE && b <= SAFE) {
     let [x, y] = [Number(a), Number(b)];
-    while (y) [x, y] = [y, x % y];
+    // Not [x, y] = [y, x % y], for which WebKit makes an array each time: this runs thousands of times on every edit.
+    while (y) {
+      const rest = x % y;
+      x = y;
+      y = rest;
+    }
     return BigInt(x);
   }
   while (b) [a, b] = [b, a % b];

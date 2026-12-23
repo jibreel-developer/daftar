@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 import type { Cell, Column, Command, DatabaseSchema, Page, Settings, Workspace } from "../api.ts";
-import { ancestorsOf, childrenOf, isAlive, pageById, readSchema } from "../pages.ts";
+import { ancestorsOf, childrenOf, isAlive, pageById, readSchema, withCell, writeProps } from "../pages.ts";
 import { call, quitting, wait } from "./client.ts";
 import { parseDoc } from "./editor/schema.ts";
-import { iso, schemaOf } from "./database/data.ts";
+import { cellOf, iso, schemaOf } from "./database/data.ts";
 import { makeSaver, messageOf, type Saver, type SaveStatus } from "./saver.ts";
 
 export type OpenPage = {
@@ -189,11 +189,12 @@ const settle = async () => {
   // A database cell or title saves when it loses the focus: let it, before the page changes under it.
   const at = document.activeElement as HTMLElement | null;
   if (at?.matches?.("input, .dbp h1 [role=textbox]")) at.blur();
-  await saveCells().catch((error) => toast(messageOf(error))); // Now, not after this turn: the app may be closing.
+  await saveCells(); // Now, not after this turn: the app may be closing.
   endRename?.(); // Without an editor nothing has taken the focus from it yet.
   set({ locked: true });
   const renamed = await saveRenames();
   const saved = (await saver?.flush()) ?? null;
+  await saveCells(); // Cells still take clicks while the text is being saved.
   return { renamed, saved };
 };
 const unlock = () => {
@@ -210,13 +211,18 @@ const leave = async () => {
   return false;
 };
 
+/** The page list as last saved. `state.pages` is this with the titles and cells that are still being saved. */
+let onDisk: readonly Page[] = [];
 const setPages = (pages: readonly Page[]) => {
+  onDisk = pages;
   const { open } = state;
-  // A title on screen may be newer than the saved one.
+  const typed = cells.filter((cell) => cell.shown);
+  // A title or a cell on screen may be newer than the saved one.
   set({
     pages: pages.map((page) => {
       const title = page.id === open?.id ? open.title : renames.get(page.id);
-      return title === undefined || title === page.title ? page : { ...page, title };
+      const next = title === undefined || title === page.title ? page : { ...page, title };
+      return typed.reduce((now, cell) => (cell.id === page.id ? { ...now, props: writeProps(withCell(now.props, cell.column, cell.value)) } : now), next);
     }),
   });
 };
@@ -253,7 +259,7 @@ const show = async (id: string | null, focus?: "title" | "body") => {
       if (!read || open?.opened !== opened) throw new Error("the page is no longer open");
       const doc = JSON.stringify(read());
       const updatedAt = await call((client) => client.savePage({ folder, id: page.id, title: open.title, doc }));
-      set({ pages: state.pages.map((each) => (each.id === page.id ? { ...each, updatedAt } : each)) });
+      setPages(onDisk.map((each) => (each.id === page.id ? { ...each, title: open.title, updatedAt } : each)));
     },
     (status) => void (saver === mine && set({ status })),
   );
@@ -414,17 +420,50 @@ export const newRow = (database: string) => {
 
 /** One cell of a row; null empties it. The Name column is the title: use renamePage. */
 export const setCell = (id: string, column: string, value: Cell) => {
-  cells.push({ id, column, value });
+  const shown = showsAtOnce(id, column);
+  // With its notebook: another one may be open by the time it is saved, and a copy has the same ids.
+  cells.push({ folder: state.folder!, id, column, value, shown });
+  if (shown) setPages(onDisk);
   return inTurn(saveCells);
 };
 /** Cell values not on disk yet. Leaving a page saves them in its own turn. */
-const cells: { id: string; column: string; value: Cell }[] = [];
+const cells: { folder: string; id: string; column: string; value: Cell; shown: boolean }[] = [];
+/** Why cells could not be saved, oldest first. Closing and changing the notebook ask about those that failed on the way. */
+const lost: string[] = [];
+/** What a cell holds or is about to: the last value given to it, on screen or not. */
+export const latestCell = (id: string, column: Column): Cell => {
+  const waiting = cells.findLast((cell) => cell.id === id && cell.column === column.id);
+  if (waiting) return waiting.value;
+  const page = livePage(id);
+  return page && cellOf(page, column);
+};
+/** Tries every cell: one that cannot be saved is told in a toast and does not hold the others. */
 const saveCells = async () => {
-  const folder = state.folder!;
-  for (let cell = cells.shift(); cell; cell = cells.shift()) {
-    const { id, column, value } = cell;
-    setPages(await call((client) => client.setCell({ folder, id, column, value })));
+  for (let cell = cells[0]; cell; cell = cells[0]) {
+    const { folder, id, column, value } = cell;
+    let pages: readonly Page[] | null = null;
+    try {
+      pages = await call((client) => client.setCell({ folder, id, column, value }));
+    } catch (error) {
+      lost.push(messageOf(error));
+      toast(messageOf(error));
+    }
+    cells.shift();
+    setPages(pages ?? onDisk); // When it cannot be saved, the value on disk comes back.
   }
+};
+/**
+ * Whether a new value, and every formula that uses it, shows before the engine has answered. Waiting means drawing
+ * a long table twice, and one drawing takes up to 40 ms in WebKit. Not a text: when it cannot be saved, what was
+ * typed must stay in its field. Not in a sorted or filtered database: the rows would move under the very mouse
+ * press that ended the edit.
+ */
+const showsAtOnce = (id: string, column: string) => {
+  const schema = schemaOf(databaseOf(livePage(id)));
+  if (!schema || schema === "unreadable") return false;
+  const type = schema.columns.find((each) => each.id === column)?.type;
+  const moves = Object.values(schema.tabs).some((tab) => tab.sort !== null || Object.keys(tab.filter).length > 0);
+  return !moves && type !== undefined && type !== "text" && type !== "url";
 };
 
 /**
@@ -545,14 +584,16 @@ export const focusBehind = () => {
 
 const openWorkspace = async ({ folder, pages, settings, notice }: Workspace) => {
   renames.clear(); // Saved, or given up on when the user was asked.
+  onDisk = pages;
   set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), dialog: null });
   await show(livePage(settings.lastPage)?.id ?? childrenOf(pages, null)[0]?.id ?? null);
 };
 
-export const changeFolder = () =>
-  inTurn(async () => {
+export const changeFolder = () => {
+  const before = lost.length;
+  return inTurn(async () => {
     const { renamed, saved } = await settle(); // No edits may land between the save and the switch.
-    const unsaved = saved ?? renamed;
+    const unsaved = saved ?? renamed ?? lost[before] ?? null;
     try {
       const next = await wait((client) => client.chooseFolder({ unsaved }));
       if (next) return await openWorkspace(next);
@@ -561,6 +602,7 @@ export const changeFolder = () =>
     }
     unlock(); // Cancelled or failed: the page keeps its text, saved or not.
   });
+};
 
 /* ---------- from the app itself ---------- */
 
@@ -607,9 +649,10 @@ const answerCloseRequest = async () => {
   await wait((client) => client.closeRequested());
   wait((client) => client.closeSeen()).catch(console.error); // At once, before waiting for a turn.
   let failed: unknown = null;
+  const before = lost.length;
   await inTurn(async () => {
     // Whatever goes wrong here, the app must hear that not everything was saved.
-    const error = await settle().then(({ renamed, saved }) => saved ?? renamed, messageOf);
+    const error = await settle().then(({ renamed, saved }) => saved ?? renamed ?? lost[before] ?? null, messageOf);
     try {
       await wait((client) => client.flushed({ error })); // Returns only if the user keeps editing.
     } catch (problem) {

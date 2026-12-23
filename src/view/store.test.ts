@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import type { Page, Workspace } from "../api.ts";
-import { newSchema, readSchema, writeProps, writeSchema } from "../pages.ts";
+import type { Cell, Column, Page, Workspace } from "../api.ts";
+import { newSchema, readSchema, withCell, writeProps, writeSchema } from "../pages.ts";
 import { EMPTY_DOC } from "../text.ts";
 import "./editor/schema.ts"; // Before the stand-in below, which the editor would take for a real window.
 
@@ -21,7 +21,7 @@ const page = (id: string, title = id): Page => ({
 });
 let pages: Page[] = [];
 let log: string[] = [];
-const fail = { setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 };
+const fail = { setCell: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 };
 let close = Promise.withResolvers<void>();
 let command = Promise.withResolvers<string>();
 const settings = { look: "teal", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
@@ -43,6 +43,17 @@ const engine = {
   setSchema: async ({ id, schema }: { id: string; schema: object }) => {
     if (fail.setSchema) throw new Error(fail.setSchema);
     return (pages = pages.map((each) => (each.id === id ? { ...each, schema: writeSchema(schema as never) } : each)));
+  },
+  setCell: async ({ folder, id, column, value }: { folder: string; id: string; column: string; value: Cell }) => {
+    await Bun.sleep(5);
+    if (fail.setCell && column === "n") throw new Error(fail.setCell);
+    log.push(`cell ${folder} ${column}`);
+    return (pages = pages.map((each) => (each.id === id ? { ...each, props: writeProps(withCell(each.props, column, value)) } : each)));
+  },
+  chooseFolder: async ({ unsaved }: { unsaved: string | null }): Promise<Workspace> => {
+    log.push(`choose ${unsaved}`);
+    await Bun.sleep(20);
+    return { folder: "/copy", pages, settings, notice: null };
   },
   saveSettings: async () => {},
   closeRequested: () => close.promise,
@@ -71,7 +82,7 @@ let started = false;
 beforeEach(async () => {
   pages = [page("a"), page("b"), page("odd")];
   log = [];
-  Object.assign(fail, { setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 });
+  Object.assign(fail, { setCell: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 });
   if (!started) {
     started = true;
     store.start();
@@ -175,4 +186,107 @@ test("a schema change that is refused is told to its form, not in a toast, and w
   const both = [store.editSchema("db", named(" one")), store.trySchema("db", named(" two"))];
   expect((await Promise.all(both))[1]).toBeNull();
   expect((readSchema(store.getState().pages.at(-1)!.schema) as typeof schema).columns[1]!.name).toBe("Status one two");
+});
+
+/** A database `db` with a number `n` and a text `t`, sorted or not, and its row `row` with n = 1. */
+const withRow = async (sorted = false) => {
+  const schema = newSchema();
+  const columns: Column[] = [...schema.columns, { id: "n", name: "N", type: "number" }, { id: "t", name: "T", type: "text" }];
+  const table = { ...schema.tabs.table, sort: sorted ? { column: "n", desc: false } : null };
+  pages = [...pages, { ...page("db"), schema: writeSchema({ columns, tabs: { ...schema.tabs, table } }) }, { ...page("row"), parent: "db", props: writeProps({ n: 1 }) }];
+  await store.restorePage("db"); // Any change brings the store the whole list.
+  return () => store.livePage("row")!.props;
+};
+
+test("a cell shows its new value at once, keeps it over older lists, and is the same text once saved", async () => {
+  const props = await withRow();
+  const saved = [store.setCell("row", "n", 2), store.setCell("row", "n", 3)];
+  const shown = [props()];
+  const stop = store.subscribe(() => shown.push(props()));
+  await Promise.all(saved);
+  stop();
+  expect(shown.length).toBeGreaterThan(2); // Each answer came by, and the first did not bring 2 back.
+  expect(new Set(shown)).toEqual(new Set([writeProps({ n: 3 })]));
+  expect(props()).toBe(pages.at(-1)!.props);
+  const emptied = store.setCell("row", "n", null);
+  expect(props()).toBe(writeProps({}));
+  await emptied;
+  expect(props()).toBe(pages.at(-1)!.props);
+});
+
+test("a cell that cannot be saved goes back to what is on disk, and says so", async () => {
+  const props = await withRow();
+  fail.setCell = "disk full";
+  const saved = store.setCell("row", "n", 2);
+  expect(props()).toBe(writeProps({ n: 2 }));
+  await saved;
+  expect(props()).toBe(writeProps({ n: 1 }));
+  expect(store.getState().toast).toMatchObject({ text: "disk full" });
+});
+
+test("the latest value of a cell counts the one that is still being saved, also when it is not shown yet", async () => {
+  await withRow(true);
+  const n: Column = { id: "n", name: "N", type: "number" };
+  const saved = store.setCell("row", "n", 2);
+  expect(store.latestCell("row", n)).toBe(2);
+  await saved;
+  fail.setCell = "disk full";
+  const failed = store.setCell("row", "n", 3);
+  expect(store.latestCell("row", n)).toBe(3);
+  await failed;
+  expect(store.latestCell("row", n)).toBe(2);
+});
+
+test("a text cell, and any cell of a sorted database, shows once it is saved", async () => {
+  let props = await withRow();
+  const text = store.setCell("row", "t", "new");
+  expect(props()).toBe(writeProps({ n: 1 }));
+  await text;
+  expect(props()).toBe(writeProps({ n: 1, t: "new" }));
+
+  pages = [page("a")];
+  props = await withRow(true);
+  const sorted = store.setCell("row", "n", 2);
+  expect(props()).toBe(writeProps({ n: 1 }));
+  await sorted;
+  expect(props()).toBe(writeProps({ n: 2 }));
+});
+
+/** Closing takes the focus from a field, which saves its cell. */
+const leaving = (save: () => void) => {
+  const blur = () => (Object.assign(document, { activeElement: body }), save());
+  Object.assign(document, { activeElement: { matches: () => true, blur } });
+};
+
+test("a cell that cannot be saved while closing is told to the app, once, and does not hold the others", async () => {
+  const props = await withRow();
+  fail.setCell = "disk full";
+  leaving(() => (void store.setCell("row", "n", 2), void store.setCell("row", "t", "kept")));
+  close.resolve();
+  await until(() => log.length === 3);
+  expect(log).toEqual(["seen", "cell /notes t", "flushed disk full"]);
+  expect(props()).toBe(writeProps({ n: 1, t: "kept" }));
+
+  log = [];
+  void store.setCell("row", "n", 2); // Its own turn comes before that of closing.
+  close.resolve();
+  await until(() => log.length === 2);
+  expect(log).toEqual(["seen", "flushed disk full"]);
+
+  log = [];
+  close.resolve();
+  await until(() => log.length === 2);
+  expect(log).toEqual(["seen", "flushed null"]);
+});
+
+test("a cell never lands in the notebook that is opened next", async () => {
+  await withRow();
+  fail.setCell = "disk full";
+  leaving(() => void store.setCell("row", "n", 2));
+  const switched = store.changeFolder();
+  await until(() => log.length === 1);
+  const late = store.setCell("row", "t", "late"); // While the folder is being chosen.
+  await Promise.all([switched, late]);
+  expect(store.getState().folder).toBe("/copy");
+  expect(log).toEqual(["choose disk full", "cell /notes t"]); // Which the engine refuses: that notebook is closed.
 });

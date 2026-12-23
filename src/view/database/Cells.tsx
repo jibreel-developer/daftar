@@ -4,7 +4,7 @@ import type { Result } from "../../formula.ts";
 import { cn } from "../cn.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { isIme } from "../ime.ts";
-import { followLink, livePage, renamePage, setCell, titleOf, toast, useStore } from "../store.ts";
+import { followLink, latestCell, renamePage, setCell, titleOf, toast, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -61,7 +61,8 @@ const keys = (stored: string) => (event: KeyboardEvent<HTMLInputElement>) => {
   } else if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
-    here.value = stored;
+    here.value = here.dataset.was ?? stored;
+    delete here.dataset.typed;
     here.blur();
   }
 };
@@ -72,11 +73,8 @@ export function CellEditor(props: Props) {
   const label = labelOf(props);
   const value = cellOf(row, column);
   const save = (next: Parameters<typeof setCell>[2]) => void setCell(row.id, column.id, next);
-  /** What is saved now, which may be newer than what this cell was drawn with. */
-  const latest = () => {
-    const page = livePage(row.id);
-    return page ? cellOf(page, column) : null;
-  };
+  /** May be newer than what this cell was drawn with. */
+  const latest = () => latestCell(row.id, column);
 
   switch (column.type) {
     case "title":
@@ -117,7 +115,10 @@ export function CellEditor(props: Props) {
       const shown = stored === null ? "" : numberText(stored, column);
       return (
         <input
-          key={shown}
+          // Not by a key, which makes a new field: a value that comes back would take away what is being typed.
+          ref={(input) => {
+            if (input && !(input === document.activeElement && document.hasFocus())) input.value = shown;
+          }}
           className="cell"
           data-col={column.id}
           aria-label={label}
@@ -125,13 +126,18 @@ export function CellEditor(props: Props) {
           defaultValue={shown}
           placeholder={props.area === "p" ? "Empty" : ""}
           onFocus={(event) => {
-            event.currentTarget.value = stored === null ? "" : String(stored);
+            const now = latest();
+            event.currentTarget.value = event.currentTarget.dataset.was = now === null ? "" : String(now);
+            delete event.currentTarget.dataset.typed;
             event.currentTarget.select();
           }}
+          onInput={(event) => void (event.currentTarget.dataset.typed = "")}
           onKeyDown={keys(stored === null ? "" : String(stored))}
           onBlur={(event) => {
-            const next = readNumber(event.currentTarget.value);
+            const { value: text, dataset } = event.currentTarget;
+            const next = readNumber(text);
             event.currentTarget.value = shown;
+            if (text === dataset.was && dataset.typed === undefined) return; // Only looked at. The cell may have changed since, and that stays.
             if (next !== null && !Number.isFinite(next)) toast(`${column.name || "This column"} takes numbers only, so it was left unchanged.`);
             else if (next !== latest()) save(next);
           }}
@@ -175,7 +181,8 @@ export function CellEditor(props: Props) {
                   checked={ids.includes(choice.id)}
                   onSelect={(event) => event.preventDefault()}
                   onCheckedChange={(on) => {
-                    const next = on ? [...ids, choice.id] : ids.filter((id) => id !== choice.id);
+                    const others = [latest() ?? []].flat().filter((id) => id !== choice.id) as string[];
+                    const next = on ? [...others, choice.id] : others;
                     save(next.length ? next : null);
                   }}
                 >
@@ -234,9 +241,14 @@ function Check({ row, column, checked, label }: Props & { checked: boolean; labe
   const own = useRef<HTMLInputElement>(null);
   // Uncontrolled, so a click shows at once; the saved value wins when it comes back.
   useEffect(() => void (own.current!.checked = checked), [checked]);
+  // When it could not be saved, `checked` may never have changed.
+  const save = async (on: boolean) => {
+    await setCell(row.id, column.id, on);
+    if (own.current) own.current.checked = latestCell(row.id, column) === true;
+  };
   return (
     <span className="cell chk">
-      <input ref={own} type="checkbox" data-col={column.id} aria-label={label} defaultChecked={checked} onChange={(event) => void setCell(row.id, column.id, event.currentTarget.checked)} />
+      <input ref={own} type="checkbox" data-col={column.id} aria-label={label} defaultChecked={checked} onChange={(event) => void save(event.currentTarget.checked)} />
     </span>
   );
 }
@@ -244,10 +256,6 @@ function Check({ row, column, checked, label }: Props & { checked: boolean; labe
 function DateCell(props: Props & { day: string | null; label: string }) {
   const { row, column, day, label } = props;
   const [editing, setEditing] = useState(false);
-  const latest = () => {
-    const page = livePage(row.id);
-    return page ? cellOf(page, column) : null;
-  };
   const button = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
   const changed = useRef(false);
@@ -267,7 +275,7 @@ function DateCell(props: Props & { day: string | null; label: string }) {
     back.current = focus;
     setEditing(false);
     const next = input && (changed.current || confirmed) ? input.value || null : undefined;
-    if (next !== undefined && next !== latest()) void setCell(row.id, column.id, next);
+    if (next !== undefined && next !== latestCell(row.id, column)) void setCell(row.id, column.id, next);
   };
   return (
     <input

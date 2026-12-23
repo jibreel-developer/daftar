@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import type { Column, DatabaseSchema, Page } from "./api.ts";
 import { resultOf, toNames } from "./formula.ts";
 import { columnOf, columnsOf, linkedRows } from "./links.ts";
-import { type Notebook, openNotebook } from "./notebook.ts";
+import { databaseIn, type Notebook, openNotebook } from "./notebook.ts";
 import { addChoices, childrenOf, convert, fits, insideOf, isAlive, readProps, readSchema, rowsOf, writeProps, writeSchema } from "./pages.ts";
 import { EMPTY_DOC, propsText } from "./text.ts";
 
@@ -656,4 +656,27 @@ test("no notebook upgrade: a stage 2 notebook keeps its bytes, and old values re
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+
+test("a row whose values cannot be read is never written over, by a cell or by a column change", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "daftar-db-"));
+  const opened = <A>(use: (notes: Notebook) => Effect.Effect<A, unknown>) => Effect.runPromise(Effect.scoped(Effect.flatMap(openNotebook(folder), use)));
+  const { pages, customers, ravi } = await opened(shop);
+  const number = (id: string): Column => ({ id, name: id, type: "number" });
+  const schema = schemaOf(pages, customers);
+  for (const props of [`{"v":99,"values":{"note":"precious"}}`, `{"v":1,"values":{"a":1,"b":"cut off`]) {
+    const db = new Database(databaseIn(folder));
+    db.run("UPDATE page SET props = ? WHERE id = ?", [props, ravi]);
+    db.close();
+    await opened((notes) =>
+      Effect.gen(function* () {
+        const now = Effect.map(notes.list, (all) => all.find((page) => page.id === ravi)!.props);
+        yield* notes.setSchema(customers, { ...schema, columns: [...schema.columns, number(`n${props.length}`)] });
+        expect(yield* now).toBe(props);
+        expect(yield* refusal(notes, notes.setCell(ravi, `n${props.length}`, 5))).toContain("cannot be read");
+        expect(yield* now).toBe(props);
+      }),
+    );
+  }
+  rmSync(folder, { recursive: true });
 });

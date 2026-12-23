@@ -9,7 +9,7 @@ import { MAX_LENGTH, refsOf } from "./formula.ts";
 import { columnsOf, databasesOf } from "./links.ts";
 import {
   addChoices, ancestorsOf, canReadProps, childrenOf, convert, COVERS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
-  pageById, readProps, readSchema, schemaProblem, wordsOf, writeProps, writeSchema,
+  pageById, readProps, readSchema, schemaProblem, withCell, wordsOf, writeProps, writeSchema,
 } from "./pages.ts";
 import { EMPTY_DOC, findIn, foldQuery, pageText, plainText, propsText } from "./text.ts";
 
@@ -403,8 +403,9 @@ export const openNotebook = (folder: string) =>
         if (at.type === "formula") return yield* refuse(`${nameOf(at)} is a formula, so its cells are worked out and cannot be typed in.`);
         if (at.type === "relation") return yield* refuse(`${nameOf(at)} is a link column: its links are added and removed one at a time.`);
         if (value !== null && !fits(value, at)) return yield* refuse(`this value does not fit the column ${at.name}.`);
-        const values = { ...readProps(page.props), [column]: value };
-        if (value === null) delete values[column];
+        // Writing would replace values that only look empty because this app cannot read them.
+        if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are.");
+        const values = withCell(page.props, column, value);
         const { doc } = (yield* sql<{ doc: string }>`SELECT doc FROM page WHERE id = ${id}`)[0]!;
         yield* sql`UPDATE page SET props = ${writeProps(values)}, text = ${pageText(docText(doc), propsText(values, columns))},
           updated_at = ${Date.now()} WHERE id = ${id}`;
@@ -430,8 +431,7 @@ export const openNotebook = (folder: string) =>
           if (!isAlive(pages, linked)) return yield* refuse("the row to link is in the trash.");
           if (linked.parent !== at.target || linked.props == null) return yield* refuse(`this row is not in the database that ${nameOf(at)} links to.`);
         }
-        // Writing would replace values that only look empty because this app cannot read them.
-        if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are.");
+        if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are."); // As in setCell.
         const values = readProps(page.props);
         const stored = values[column] ?? [];
         if (!isIdList(stored)) return yield* refuse(`the links of ${nameOf(at)} in this row cannot be read, so they were left as they are.`);
@@ -453,8 +453,9 @@ export const openNotebook = (folder: string) =>
         if (problem) return yield* refuse(problem);
         const { pages, page } = yield* findAlive(id);
         const before = yield* databaseOf(page);
-        // One query for the whole database, 2,000 rows included.
-        const rows = yield* sql<{ id: string; doc: string; props: string }>`SELECT id, doc, props FROM page WHERE parent = ${id} AND props IS NOT NULL`;
+        // One query for the whole database, 2,000 rows included. A row whose values cannot be read stays as it is, as in setCell.
+        const all = yield* sql<{ id: string; doc: string; props: string }>`SELECT id, doc, props FROM page WHERE parent = ${id} AND props IS NOT NULL`;
+        const rows = all.filter((row) => canReadProps(row.props));
         const values = rows.map((row) => readProps(row.props));
         // Everything that could lose data is refused here, before the first write.
         const unsafe = columnProblem(pages, page, before, next, values);
