@@ -1,15 +1,18 @@
 import { Database } from "bun:sqlite";
-import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Effect } from "effect";
 import { Reactivity } from "effect/reactivity";
-import { EngineError, type Hit, type Page } from "./api.ts";
-import { ancestorsOf, childrenOf, COVERS, hasLoop, insideOf, isAlive, PAGE_ICONS } from "./pages.ts";
-import { EMPTY_DOC, findIn, foldQuery, plainText } from "./text.ts";
+import { type Cell, type DatabaseSchema, EngineError, type Hit, type Page } from "./api.ts";
+import {
+  addChoices, ancestorsOf, childrenOf, convert, COVERS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
+  pageById, readProps, readSchema, schemaProblem, wordsOf, writeProps, writeSchema,
+} from "./pages.ts";
+import { EMPTY_DOC, findIn, foldQuery, pageText, plainText, propsText } from "./text.ts";
 
 /** The notebook format this app writes. Raise it together with a new step in `migrate`. */
-const VERSION = 1;
+const VERSION = 2;
 
 export const explain = (error: unknown): string => {
   // SqlError hides the useful SQLite text a few causes down.
@@ -34,6 +37,8 @@ type Row = {
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
+  props: string | null;
+  schema: string | null;
 };
 
 const PAGE_TABLE = `CREATE TABLE page (
@@ -50,19 +55,25 @@ const PAGE_TABLE = `CREATE TABLE page (
       updated_at INTEGER NOT NULL,
       deleted_at INTEGER)`;
 
+/** Format 1 to 2: database rows keep their values in `props`, databases their columns in `schema`. */
+const TO_FORMAT_2 = ["ALTER TABLE page ADD COLUMN props TEXT", "ALTER TABLE page ADD COLUMN schema TEXT"];
+
 const PAGE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 type Column = { name: string; type: string };
-/** What SQLite says about the `page` table this app makes: its columns and where `parent` points. */
-const PAGE_SHAPE = (() => {
+/** What SQLite says about the `page` table of each format: its columns and where `parent` points. */
+const PAGE_SHAPES: Record<number, string> = (() => {
   const db = new Database(":memory:");
+  const shape = () => JSON.stringify([db.query("PRAGMA table_xinfo(page)").all(), db.query("PRAGMA foreign_key_list(page)").all()]);
   db.run(PAGE_TABLE);
-  const shape = [db.query("PRAGMA table_xinfo(page)").all(), db.query("PRAGMA foreign_key_list(page)").all()];
+  const one = shape();
+  TO_FORMAT_2.forEach((step) => db.run(step));
+  const two = shape();
   db.close();
-  return JSON.stringify(shape);
+  return { 1: one, 2: two };
 })();
 
-const selectPages = `SELECT id, parent, position, title, icon, cover, favorite, created_at, updated_at, deleted_at FROM page`;
+const selectPages = `SELECT id, parent, position, title, icon, cover, favorite, created_at, updated_at, deleted_at, props, schema FROM page`;
 const toPage = ({ favorite, created_at, updated_at, deleted_at, ...row }: Row): Page => ({
   ...row,
   favorite: favorite === 1,
@@ -72,7 +83,7 @@ const toPage = ({ favorite, created_at, updated_at, deleted_at, ...row }: Row): 
 });
 
 /**
- * Refuses a file this app did not make, and changes nothing. The tables are looked at first:
+ * Refuses a file this app did not make, and changes nothing. Returns its format. The tables are looked at first:
  * a view, trigger or virtual table could run something as soon as `page` is touched.
  */
 const inspect = (sql: SqliteClient.SqliteClient) =>
@@ -90,50 +101,97 @@ const inspect = (sql: SqliteClient.SqliteClient) =>
     const has = schema.map((each) => `${each.type} ${each.name}`).sort().join();
 
     if (version === 0) {
-      if (has === "") return;
+      if (has === "") return version;
       if (has !== "table note" || !plain) return yield* foreign;
       const columns = yield* sql<Column>`PRAGMA table_xinfo(note)`;
       if (columns.map(({ name, type }) => `${name} ${type}`).join() !== "id INTEGER,doc TEXT,updated_at INTEGER") return yield* foreign;
       const notes = yield* sql<{ fits: number }>`SELECT id = 1 AND typeof(doc) = 'text' AND typeof(updated_at) = 'integer' AS fits FROM note LIMIT 2`;
       if (notes.length > 1 || notes.some((note) => note.fits !== 1)) return yield* foreign;
-      return;
+      return version;
     }
 
     if (has !== "index sqlite_autoindex_page_1,table page" || !plain) return yield* foreign;
     const shape = [yield* sql`PRAGMA table_xinfo(page)`, yield* sql`PRAGMA foreign_key_list(page)`];
-    if (JSON.stringify(shape) !== PAGE_SHAPE) return yield* foreign;
-    const misfits = yield* sql`SELECT 1 FROM page WHERE NOT (
+    if (JSON.stringify(shape) !== PAGE_SHAPES[version]) return yield* foreign;
+    // Only the kind of value: unreadable JSON in `props` or `schema` never refuses the file.
+    const misfits = yield* sql.unsafe(`SELECT 1 FROM page WHERE NOT (
       typeof(id) = 'text' AND typeof(parent) IN ('text', 'null') AND typeof(position) = 'integer' AND typeof(title) = 'text'
       AND typeof(icon) = 'text' AND typeof(cover) IN ('text', 'null') AND typeof(favorite) = 'integer' AND typeof(doc) = 'text'
       AND typeof(text) = 'text' AND typeof(created_at) = 'integer' AND typeof(updated_at) = 'integer'
-      AND typeof(deleted_at) IN ('integer', 'null')) LIMIT 1`;
+      AND typeof(deleted_at) IN ('integer', 'null')
+      ${version >= 2 ? "AND typeof(props) IN ('text', 'null') AND typeof(schema) IN ('text', 'null')" : ""}) LIMIT 1`);
     if (misfits.length > 0) return yield* damaged("a page holds the wrong kind of value");
-    const pages = (yield* sql.unsafe<Row>(selectPages)).map(toPage);
+    const pages = yield* sql<PageNode>`SELECT id, parent, position, created_at AS createdAt, deleted_at AS deletedAt FROM page`;
     if (pages.some((page) => !PAGE_ID.test(page.id))) return yield* damaged("a page id is not valid");
     if (hasLoop(pages)) return yield* damaged("a page is inside itself");
+    return version;
   });
 
-const migrate = (sql: SqliteClient.SqliteClient) =>
+const connect = (filename: string, readonly: boolean) =>
+  Effect.tap(SqliteClient.make({ filename, disableWAL: true, readonly }), (sql) => sql`PRAGMA trusted_schema = OFF`);
+
+/** The text of a stored document, or none if the editor could not show it. That one is kept exactly as it is. */
+const docText = (doc: string) => {
+  try {
+    return plainText(doc);
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * Copies a format 1 notes.db to notes.db.v1.bak beside it, or notes.db.v1.2.bak and so on: an older
+ * copy is never overwritten. The copy must open as a good format 1 notebook, or nothing goes on.
+ * Runs inside the upgrade transaction after its first read, so no other app can write in between.
+ */
+const backUp = (file: string) =>
+  Effect.gen(function* () {
+    const copy = yield* Effect.try({
+      try: () => {
+        for (let n = 1; ; n++) {
+          const name = `${file}.v1${n === 1 ? "" : `.${n}`}.bak`;
+          try {
+            copyFileSync(file, name, constants.COPYFILE_EXCL);
+            return name;
+          } catch (error) {
+            if ((error as { code?: string }).code !== "EEXIST") throw error;
+          }
+        }
+      },
+      catch: (error) => new Error(`a backup of its notes.db could not be made (${explain(error)}). Nothing was changed.`),
+    });
+    // A short copy can still open as a good notebook, with pages missing at its end.
+    const sameSize = statSync(copy, { throwIfNoEntry: false })?.size === statSync(file).size;
+    const version = !sameSize ? -1 : yield* connect(copy, true).pipe(
+      Effect.flatMap(inspect),
+      Effect.scoped,
+      Effect.catch(() => Effect.succeed(-1)),
+    );
+    if (version !== 1) {
+      rmSync(copy, { force: true }); // Ours, and not a good copy.
+      return yield* refuse("the backup of its notes.db did not read back correctly. Nothing was changed.");
+    }
+  });
+
+/** Runs in one transaction: a crash or error part way leaves the file as it was. */
+const migrate = (sql: SqliteClient.SqliteClient, file: string) =>
   Effect.gen(function* () {
     const version = (yield* sql<{ user_version: number }>`PRAGMA user_version`)[0]!.user_version;
     if (version === VERSION) return;
 
-    yield* sql.unsafe(PAGE_TABLE);
+    if (version === 0) {
+      yield* sql.unsafe(PAGE_TABLE);
+      // The proof app kept one note in this table. It becomes the first page.
+      const old = (yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'note'`).length > 0;
+      const note = old ? (yield* sql<{ doc: string; updated_at: number }>`SELECT doc, updated_at FROM note WHERE id = 1`)[0] : undefined;
+      const doc = note?.doc ?? EMPTY_DOC;
+      const time = note?.updated_at ?? Date.now();
+      yield* sql`INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at)
+        VALUES (${crypto.randomUUID()}, NULL, 0, '', 'doc', ${doc}, ${docText(doc)}, ${time}, ${time})`;
+      if (old) yield* sql`DROP TABLE note`;
+    } else yield* backUp(file);
 
-    // The proof app kept one note in this table. It becomes the first page.
-    const old = (yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'note'`).length > 0;
-    const note = old ? (yield* sql<{ doc: string; updated_at: number }>`SELECT doc, updated_at FROM note WHERE id = 1`)[0] : undefined;
-    const doc = note?.doc ?? EMPTY_DOC;
-    let text = "";
-    try {
-      text = plainText(doc);
-    } catch {
-      // Kept exactly as it is. The editor reports that it cannot show it.
-    }
-    const time = note?.updated_at ?? Date.now();
-    yield* sql`INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at)
-      VALUES (${crypto.randomUUID()}, NULL, 0, '', 'doc', ${doc}, ${text}, ${time}, ${time})`;
-    if (old) yield* sql`DROP TABLE note`;
+    for (const step of TO_FORMAT_2) yield* sql.unsafe(step);
     yield* sql.unsafe(`PRAGMA user_version = ${VERSION}`);
   });
 
@@ -155,11 +213,9 @@ export const openNotebook = (folder: string) =>
       },
       catch: (error) => error,
     });
-    const connect = (readonly: boolean) =>
-      Effect.tap(SqliteClient.make({ filename: file, disableWAL: true, readonly }), (sql) => sql`PRAGMA trusted_schema = OFF`);
     // First without the right to write, because even closing a file in WAL mode can change it.
     if (exists)
-      yield* connect(true).pipe(
+      yield* connect(file, true).pipe(
         Effect.flatMap(inspect),
         Effect.scoped,
         // SQLite's own errors are not a verdict: after a crash it must write to the file before it can be read.
@@ -167,14 +223,14 @@ export const openNotebook = (folder: string) =>
       );
     // No WAL: there is one connection, and a WAL file would keep accepting writes after
     // the folder was moved or deleted, so saves would look fine and then be lost.
-    const sql = yield* connect(false);
+    const sql = yield* connect(file, false);
     yield* inspect(sql);
     const [mode] = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode = DELETE`;
     if (mode?.journal_mode !== "delete")
       return yield* refuse("another app has its notes.db open. Close that app, then choose the folder again.");
     yield* sql`PRAGMA synchronous = FULL`;
     yield* sql`PRAGMA foreign_keys = ON`;
-    yield* sql.withTransaction(migrate(sql));
+    yield* sql.withTransaction(migrate(sql, file));
 
     const rows = sql.unsafe<Row>(selectPages);
     const list = Effect.map(rows, (found) => found.map(toPage));
@@ -253,13 +309,15 @@ export const openNotebook = (folder: string) =>
 
     const save = (id: string, title: string, doc: string) =>
       Effect.gen(function* () {
-        const text = yield* Effect.try({
+        const words = yield* Effect.try({
           try: () => plainText(doc),
           catch: (error) => new Error(`the editor sent an invalid page, ${explain(error)}`),
         });
         return yield* change(
           Effect.gen(function* () {
-            yield* find(id); // In the trash is fine: the last words typed before deleting still count.
+            // In the trash is fine: the last words typed before deleting still count.
+            const { pages, page } = yield* find(id);
+            const text = pageText(words, valuesText(pages, page));
             const now = Date.now();
             yield* sql`UPDATE page SET title = ${oneLine(title)}, doc = ${doc}, text = ${text}, updated_at = ${now} WHERE id = ${id}`;
             return now;
@@ -272,10 +330,22 @@ export const openNotebook = (folder: string) =>
         if (!PAGE_ID.test(id)) return yield* refuse("the page id is not valid.");
         const pages = yield* list;
         if (pages.some((page) => page.id === id)) return yield* refuse("this page already exists.");
-        if (parent !== null) yield* findAlive(parent);
+        const above = parent === null ? null : (yield* findAlive(parent)).page;
+        if (above?.schema != null) yield* databaseOf(above); // Its row: only into a database that can be shown.
+        const props = above?.schema != null ? writeProps({}) : null;
         const now = Date.now();
-        yield* sql`INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at)
-          VALUES (${id}, ${parent}, ${lastPosition(pages, parent)}, '', 'doc', ${EMPTY_DOC}, '', ${now}, ${now})`;
+        yield* sql`INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at, props)
+          VALUES (${id}, ${parent}, ${lastPosition(pages, parent)}, '', 'doc', ${EMPTY_DOC}, '', ${now}, ${now}, ${props})`;
+      });
+
+    const createDatabase = (id: string, parent: string | null) =>
+      Effect.gen(function* () {
+        yield* create(id, parent);
+        const above = parent === null ? null : (yield* find(parent)).page;
+        if (above?.schema != null) return yield* refuse("a database cannot go inside a database.");
+        if (above?.props != null) return yield* refuse("a database cannot go inside a row.");
+        yield* sql`UPDATE page SET icon = 'table', schema = ${writeSchema(newSchema())} WHERE id = ${id}`;
+        yield* create(crypto.randomUUID(), id);
       });
 
     const update = (
@@ -294,9 +364,11 @@ export const openNotebook = (folder: string) =>
 
     const move = (id: string, parent: string | null, before: string | null) =>
       Effect.gen(function* () {
-        const { pages } = yield* findAlive(id);
+        const { pages, page } = yield* findAlive(id);
+        if (page.props != null && pageById(pages, page.parent)?.schema != null) return yield* refuse("a row stays in its database.");
         if (parent !== null) {
           const target = (yield* findAlive(parent)).page;
+          if (target.schema != null) return yield* refuse("only rows go inside a database.");
           if (target.id === id || ancestorsOf(pages, target).some((each) => each.id === id))
             return yield* refuse("a page cannot be moved inside itself.");
         }
@@ -307,6 +379,65 @@ export const openNotebook = (folder: string) =>
         yield* sql`UPDATE page SET parent = ${parent} WHERE id = ${id}`;
         for (const [position, each] of order.entries())
           yield* sql`UPDATE page SET position = ${position} WHERE id = ${each}`;
+      });
+
+    /** The schema of a database that can be shown. */
+    const databaseOf = (page: Page) => {
+      const schema = readSchema(page.schema);
+      return schema === null || schema === "unreadable"
+        ? refuse(schema === null ? "this page is not a database." : "this database cannot be shown.")
+        : Effect.succeed(schema);
+    };
+
+    const setCell = (id: string, column: string, value: Cell) =>
+      Effect.gen(function* () {
+        const { pages, page } = yield* findAlive(id);
+        const database = pageById(pages, page.parent);
+        if (page.props == null || !database) return yield* refuse("this page is not a row of a database.");
+        const { columns } = yield* databaseOf(database);
+        const at = columns.find((each) => each.id === column && each.type !== "title");
+        if (!at) return yield* refuse("this column no longer exists.");
+        if (value !== null && !fits(value, at)) return yield* refuse(`this value does not fit the column ${at.name}.`);
+        const values = { ...readProps(page.props), [column]: value };
+        if (value === null) delete values[column];
+        const { doc } = (yield* sql<{ doc: string }>`SELECT doc FROM page WHERE id = ${id}`)[0]!;
+        yield* sql`UPDATE page SET props = ${writeProps(values)}, text = ${pageText(docText(doc), propsText(values, columns))},
+          updated_at = ${Date.now()} WHERE id = ${id}`;
+      });
+
+    /**
+     * Writes a database's columns and tabs. A column whose type changed keeps only the values that fit
+     * the new type, in every row, also those in the trash. Values of deleted columns stay in `props`,
+     * so putting the column back (undo) brings them back. Every row's search text follows.
+     */
+    const setSchema = (id: string, next: DatabaseSchema) =>
+      Effect.gen(function* () {
+        const problem = schemaProblem(next);
+        if (problem) return yield* refuse(problem);
+        const before = yield* databaseOf((yield* findAlive(id)).page);
+        // One query for the whole database, 2,000 rows included.
+        const rows = yield* sql<{ id: string; doc: string; props: string }>`SELECT id, doc, props FROM page WHERE parent = ${id} AND props IS NOT NULL`;
+        const values = rows.map((row) => readProps(row.props));
+        const retyped = new Map<string, { from: DatabaseSchema["columns"][number]; to: DatabaseSchema["columns"][number] }>();
+        const columns = next.columns.map((to) => {
+          const from = before.columns.find((each) => each.id === to.id);
+          if (!from || from.type === to.type) return to;
+          const column = addChoices(to, values.flatMap((each) => wordsOf(each[to.id], from)));
+          retyped.set(to.id, { from, to: column });
+          return column;
+        });
+        const schema = { ...next, columns };
+        yield* sql`UPDATE page SET schema = ${writeSchema(schema)}, updated_at = ${Date.now()} WHERE id = ${id}`;
+        for (const [index, row] of rows.entries()) {
+          const own = values[index]!;
+          for (const [column, { from, to }] of retyped) {
+            const value = convert(own[column], from, to);
+            if (value === undefined) delete own[column];
+            else own[column] = value;
+          }
+          const props = writeProps(own);
+          yield* sql`UPDATE page SET props = ${props}, text = ${pageText(docText(row.doc), propsText(own, columns))} WHERE id = ${row.id}`;
+        }
       });
 
     const trash = (id: string) =>
@@ -368,6 +499,9 @@ export const openNotebook = (folder: string) =>
       create: (id: string, parent: string | null) => thenList(create(id, parent)),
       update: (...args: Parameters<typeof update>) => thenList(update(...args)),
       move: (...args: Parameters<typeof move>) => thenList(move(...args)),
+      createDatabase: (id: string, parent: string | null) => thenList(createDatabase(id, parent)),
+      setSchema: (...args: Parameters<typeof setSchema>) => thenList(setSchema(...args)),
+      setCell: (...args: Parameters<typeof setCell>) => thenList(setCell(...args)),
       trash: (id: string) => thenList(trash(id)),
       restore: (id: string) => thenList(restore(id)),
       remove: (id: string) => thenList(remove(id)),
@@ -375,5 +509,11 @@ export const openNotebook = (folder: string) =>
   }).pipe(Effect.provide(Reactivity.layer), orEngineError(`Cannot open ${folder}`));
 
 export type Notebook = Effect.Success<ReturnType<typeof openNotebook>>;
+
+/** A row's values as search text, read with its database's columns. "" for any other page. */
+const valuesText = (pages: readonly Page[], page: Page) => {
+  const schema = page.props == null ? null : readSchema(pageById(pages, page.parent)?.schema);
+  return schema === null || schema === "unreadable" ? "" : propsText(readProps(page.props), schema.columns);
+};
 
 const oneLine = (title: string) => title.replace(/\s*[\r\n]+\s*/g, " ").trim();

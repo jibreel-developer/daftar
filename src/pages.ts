@@ -1,4 +1,6 @@
 /** The page tree, shared by the engine and the UI. Pages come as one flat list. */
+import { Option, Schema } from "effect";
+import { type Cell, type Choice, COLOURS, type Column, DatabaseSchema } from "./api.ts";
 
 export const PAGE_ICONS = {
   doc: "Page",
@@ -25,9 +27,22 @@ export const COVERS = {
 } as const;
 export type Cover = keyof typeof COVERS;
 
-export type PageNode = { id: string; parent: string | null; position: number; createdAt: number; deletedAt: number | null };
+export type PageNode = {
+  id: string;
+  parent: string | null;
+  position: number;
+  createdAt: number;
+  deletedAt: number | null;
+  props?: string | null;
+  schema?: string | null;
+};
 
-type Index = { byId: Map<string, PageNode>; alive: Map<string, boolean>; children: Map<string | null, PageNode[]> };
+type Index = {
+  byId: Map<string, PageNode>;
+  alive: Map<string, boolean>;
+  children: Map<string | null, PageNode[]>;
+  rows: Map<string | null, PageNode[]>;
+};
 
 /** Worked out once per page list. A list is never changed in place: every change makes a new one. */
 const indexes = new WeakMap<readonly PageNode[], Index>();
@@ -37,6 +52,7 @@ const indexOf = (pages: readonly PageNode[]): Index => {
   const byId = new Map(pages.map((page) => [page.id, page]));
   const alive = new Map<string, boolean>();
   const children = new Map<string | null, PageNode[]>();
+  const rows = new Map<string | null, PageNode[]>();
   for (const page of pages) {
     // Up to a page whose answer is known, then back down. Deep nesting must not overflow the stack.
     const path: PageNode[] = [];
@@ -50,15 +66,21 @@ const indexOf = (pages: readonly PageNode[]): Index => {
     for (const each of path.reverse()) alive.set(each.id, (above &&= each.deletedAt === null));
 
     if (page.deletedAt !== null) continue;
-    const beside = children.get(page.parent);
+    const list = isRow(byId, page) ? rows : children;
+    const beside = list.get(page.parent);
     if (beside) beside.push(page);
-    else children.set(page.parent, [page]);
+    else list.set(page.parent, [page]);
   }
-  for (const beside of children.values()) beside.sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
-  const index = { byId, alive, children };
+  for (const list of [children, rows])
+    for (const beside of list.values()) beside.sort((a, b) => a.position - b.position || a.createdAt - b.createdAt);
+  const index = { byId, alive, children, rows };
   indexes.set(pages, index);
   return index;
 };
+
+/** A row: a page with values, inside a database. A database is a page with a `schema`. */
+const isRow = (byId: Map<string, PageNode>, page: PageNode) =>
+  page.props != null && page.parent !== null && byId.get(page.parent)?.schema != null;
 
 export const pageById = <P extends PageNode>(pages: readonly P[], id: string | null): P | undefined =>
   id === null ? undefined : (indexOf(pages).byId.get(id) as P | undefined);
@@ -76,14 +98,18 @@ export const ancestorsOf = <P extends PageNode>(pages: readonly P[], page: P): P
  */
 export const isAlive = (pages: readonly PageNode[], page: PageNode) => indexOf(pages).alive.get(page.id) === true;
 
-/** The subpages directly inside, in order, without the ones deleted on their own. */
+/** The subpages directly inside, in order, without the ones deleted on their own. Never database rows. */
 export const childrenOf = <P extends PageNode>(pages: readonly P[], parent: string | null): readonly P[] =>
   (indexOf(pages).children.get(parent) ?? []) as P[];
 
-/** All subpages at every depth that go along when `id` is deleted. Ones deleted on their own do not. */
+/** A database's rows in creation order (new ones go last), without the ones deleted on their own. */
+export const rowsOf = <P extends PageNode>(pages: readonly P[], database: string): readonly P[] =>
+  (indexOf(pages).rows.get(database) ?? []) as P[];
+
+/** All subpages and rows at every depth that go along when `id` is deleted. Ones deleted on their own do not. */
 export const insideOf = <P extends PageNode>(pages: readonly P[], id: string): P[] => {
-  const found = new Set(childrenOf(pages, id));
-  for (const page of found) for (const each of childrenOf(pages, page.id)) found.add(each); // Also visits what it adds.
+  const found = new Set([...childrenOf(pages, id), ...rowsOf(pages, id)]);
+  for (const page of found) for (const each of [...childrenOf(pages, page.id), ...rowsOf(pages, page.id)]) found.add(each); // Also visits what it adds.
   return [...found];
 };
 
@@ -96,4 +122,140 @@ export const hasLoop = (pages: readonly PageNode[]): boolean => {
     if (at && walkOf.get(at.id) === page) return true;
   }
   return false;
+};
+
+/** The JSON in `props` and `schema` carries its own format number, so it can change without SQL. */
+const JSON_FORMAT = 1;
+type Json = Record<string, unknown>;
+const readJson = (text: string): Json | undefined => {
+  try {
+    const json: unknown = JSON.parse(text);
+    if (typeof json === "object" && json !== null && !Array.isArray(json) && (json as Json).v === JSON_FORMAT) return json as Json;
+  } catch {}
+  return undefined;
+};
+
+/** A row's values by column id. Missing or unreadable values read as empty cells, never as an error. */
+export const readProps = (text: string | null | undefined): Json => {
+  const values = text == null ? undefined : readJson(text)?.values;
+  return typeof values === "object" && values !== null && !Array.isArray(values) ? (values as Json) : {};
+};
+export const writeProps = (values: Json) => JSON.stringify({ v: JSON_FORMAT, values });
+
+/** Why a schema cannot be used, or null when it can. */
+export const schemaProblem = ({ columns }: DatabaseSchema) => {
+  if (columns.filter((column) => column.type === "title").length !== 1) return "a database has exactly one Name column.";
+  if (new Set(columns.map((column) => column.id)).size !== columns.length) return "two columns have the same id.";
+  for (const { choices = [] } of columns)
+    if (new Set(choices.map((choice) => choice.id)).size !== choices.length) return "two choices have the same id.";
+  return null;
+};
+const decodeSchema = Schema.decodeUnknownOption(DatabaseSchema);
+
+/** Null: not a database. "unreadable": a database that cannot be shown. Never throws. */
+export const readSchema = (text: string | null | undefined): DatabaseSchema | null | "unreadable" => {
+  if (text == null) return null;
+  const json = readJson(text);
+  const schema = json && Option.getOrUndefined(decodeSchema(json));
+  return schema && schemaProblem(schema) === null ? schema : "unreadable";
+};
+export const writeSchema = (schema: DatabaseSchema) => JSON.stringify({ ...schema, v: JSON_FORMAT });
+
+const id = () => crypto.randomUUID();
+const tab = () => ({ filter: {}, sort: null, by: null });
+/** A new database: Name, Status (To do, Doing, Done) and Date. */
+export const newSchema = (): DatabaseSchema => ({
+  columns: [
+    { id: id(), name: "Name", type: "title" },
+    {
+      id: id(),
+      name: "Status",
+      type: "select",
+      choices: [
+        { id: id(), label: "To do", colour: "grey" },
+        { id: id(), label: "Doing", colour: "blue" },
+        { id: id(), label: "Done", colour: "green" },
+      ],
+    },
+    { id: id(), name: "Date", type: "date" },
+  ],
+  tabs: { table: tab(), board: tab(), calendar: tab() },
+});
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isDay = (text: string) => DAY.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text);
+const hasChoice = (column: Column, id: unknown) => column.choices?.some((choice) => choice.id === id) === true;
+
+/** Whether a stored value can be shown in `column`. Anything else shows as an empty cell. */
+export const fits = (value: unknown, column: Column): value is Exclude<Cell, null> => {
+  switch (column.type) {
+    case "title":
+      return false;
+    case "text":
+    case "url":
+      return typeof value === "string";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "date":
+      return typeof value === "string" && isDay(value);
+    case "checkbox":
+      return typeof value === "boolean";
+    case "select":
+      return hasChoice(column, value);
+    case "multi":
+      return Array.isArray(value) && value.every((each) => hasChoice(column, each));
+  }
+};
+
+/** A value as words: choice labels for Select columns. None for a Checkbox, or a value that does not fit. */
+export const wordsOf = (value: unknown, column: Column): string[] => {
+  if (!fits(value, column) || typeof value === "boolean") return [];
+  const ids = column.type === "select" ? [value] : column.type === "multi" ? (value as string[]) : null;
+  if (ids) return ids.flatMap((each) => column.choices!.filter((choice) => choice.id === each).map((choice) => choice.label));
+  return [String(value)].filter((word) => word.trim() !== "");
+};
+
+const choiceFor = (column: Column, label: string) =>
+  column.choices?.find((choice) => choice.label.trim().toLowerCase() === label.trim().toLowerCase())?.id;
+
+/** Choices for words a Select column does not have yet, so a Text column turned Select keeps its values. */
+export const addChoices = (column: Column, words: Iterable<string>): Column => {
+  if (column.type !== "select" && column.type !== "multi") return column;
+  const choices: Choice[] = [...(column.choices ?? [])];
+  for (const word of words) {
+    const label = word.trim();
+    if (label === "" || choiceFor({ ...column, choices }, label)) continue;
+    choices.push({ id: id(), label, colour: COLOURS[choices.length % COLOURS.length]! });
+  }
+  return { ...column, choices };
+};
+
+/** A value written under `from`, as it fits `to`; undefined when it does not. `to` needs its choices already. */
+export const convert = (value: unknown, from: Column, to: Column): Exclude<Cell, null> | undefined => {
+  if (!fits(value, from)) return undefined;
+  if (from.type === to.type && fits(value, to)) return value;
+  const words = wordsOf(value, from);
+  const [only] = words.length === 1 ? words : [];
+  switch (to.type) {
+    case "title":
+    case "checkbox":
+      return undefined;
+    case "text":
+    case "url":
+      return words.length > 0 ? words.join(", ") : undefined;
+    case "number": {
+      const number = only?.trim() ? Number(only.replace(/,/g, "")) : Number.NaN;
+      return Number.isFinite(number) ? number : undefined;
+    }
+    case "date":
+      return only !== undefined && isDay(only.trim()) ? only.trim() : undefined;
+    case "select":
+    case "multi": {
+      // Between Select columns the same choice ids carry over; from anything else, labels are matched.
+      const choices = from.type === "select" ? [value as string] : from.type === "multi" ? (value as string[]) : words.map((word) => choiceFor(to, word));
+      const kept = [...new Set(choices.filter((each) => hasChoice(to, each)))] as string[];
+      if (kept.length === 0) return undefined;
+      return to.type === "select" ? kept[0] : kept;
+    }
+  }
 };

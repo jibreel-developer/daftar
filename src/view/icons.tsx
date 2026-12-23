@@ -18,6 +18,7 @@ const ICONS = {
   dots: '<g class="f"><circle cx="4.800" cy="10" r="1.400"/><circle cx="10" cy="10" r="1.400"/><circle cx="15.200" cy="10" r="1.400"/></g>',
   grip: '<g class="f"><circle cx="7.500" cy="5" r="1.300"/><circle cx="12.500" cy="5" r="1.300"/><circle cx="7.500" cy="10" r="1.300"/><circle cx="12.500" cy="10" r="1.300"/><circle cx="7.500" cy="15" r="1.300"/><circle cx="12.500" cy="15" r="1.300"/></g>',
   right: '<path d="m7.500 4.500 5.500 5.500-5.500 5.500"/>',
+  left: '<path d="M12.500 4.500 7 10l5.500 5.500"/>',
   down: '<path d="m4.500 7.500 5.500 5.500 5.500-5.500"/>',
   side: '<rect x="3" y="4" width="14" height="12" rx="1.600"/><path d="M8 4v12"/>',
   star: '<path d="m10 3 2.100 4.500 4.900.600-3.600 3.400.9 4.900L10 14l-4.300 2.400.9-4.900L3 8.100l4.900-.600z"/>',
@@ -43,6 +44,13 @@ const ICONS = {
   back: '<path d="M4 9.5 8 5.500M4 9.500 8 13.500M4.500 9.500H12a4 4 0 0 1 0 8h-1"/>',
   out: '<path d="M9 5H4.500v10.500H15V11M11.500 4.500H16V9M15.500 5 9.500 11"/>',
   up: '<path d="M4.500 12.500 10 7l5.500 5.500"/>',
+  board: '<rect x="3" y="4" width="3.800" height="12" rx=".8"/><rect x="8.100" y="4" width="3.800" height="8" rx=".8"/><rect x="13.200" y="4" width="3.800" height="10" rx=".8"/>',
+  filter: '<path d="M3.500 6h13M6 10h8M8.500 14h3"/>',
+  sort: '<path d="M6.500 4.500v11M4 13l2.500 2.500L9 13M13.500 15.500v-11M11 7l2.500-2.500L16 7"/>',
+  full: '<path d="M11.500 3.800h4.700v4.700M16 4l-5 5M8.500 16.200H3.800v-4.700M4 16l5-5"/>',
+  status: '<circle cx="10" cy="10" r="6.500"/><path d="M10 6.500V10l2.500 1.500"/>',
+  tags: '<path d="M3.500 4h5.300l7.700 7.700-4.800 4.800L4 8.800V4z"/><circle class="f" cx="6.700" cy="7.200" r="1.100"/>',
+  hash: '<path d="M8 3.500 6.500 16.500M13.500 3.500 12 16.500M4 7.500h12.500M3.500 12.500H16"/>',
 } as const;
 export type IconName = keyof typeof ICONS;
 

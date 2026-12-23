@@ -128,6 +128,12 @@ export const handlers = (host: Host) =>
         trashPage: ({ folder, id }) => inNotebook("Cannot delete the page", folder, (notes) => notes.trash(id)),
         restorePage: ({ folder, id }) => inNotebook("Cannot restore the page", folder, (notes) => notes.restore(id)),
         deletePage: ({ folder, id }) => inNotebook("Cannot delete the page", folder, (notes) => notes.remove(id)),
+        createDatabase: ({ folder, id, parent }) =>
+          inNotebook("Cannot add a database", folder, (notes) => notes.createDatabase(id, parent)),
+        setSchema: ({ folder, id, schema }) =>
+          inNotebook("Cannot change the database", folder, (notes) => notes.setSchema(id, schema)),
+        setCell: ({ folder, id, column, value }) =>
+          inNotebook("Cannot change the row", folder, (notes) => notes.setCell(id, column, value)),
         search: ({ folder, query }) => inNotebook("Cannot search", folder, (notes) => notes.search(query)),
 
         openLink: ({ url }) =>

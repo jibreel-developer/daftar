@@ -56,7 +56,7 @@ const Keys = Extension.create({
     },
     Enter: ({ editor }) => {
       const { selection } = editor.state;
-      if (!(selection instanceof NodeSelection) || selection.node.type.name !== "pageLink") return false;
+      if (!(selection instanceof NodeSelection) || !["pageLink", "databaseLink"].includes(selection.node.type.name)) return false;
       (editor.view.nodeDOM(selection.from) as HTMLElement).querySelector("button")?.click();
       return true;
     },

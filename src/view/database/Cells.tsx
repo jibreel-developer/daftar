@@ -1,0 +1,276 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import type { Choice, Column, Page } from "../../api.ts";
+import { Icon, type IconName } from "../icons.tsx";
+import { isIme } from "../ime.ts";
+import { followLink, livePage, renamePage, setCell, titleOf, toast } from "../store.ts";
+import { IconButton } from "../ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/menu.tsx";
+import { cellOf, dayText, iso, numberText, readNumber } from "./data.ts";
+
+export const TYPES: Record<Column["type"], [name: string, icon: IconName]> = {
+  title: ["Name", "text"],
+  text: ["Text", "text"],
+  number: ["Number", "hash"],
+  select: ["Select", "status"],
+  multi: ["Multi-select", "tags"],
+  date: ["Date", "cal"],
+  checkbox: ["Checkbox", "check"],
+  url: ["URL", "link"],
+};
+
+export const Pill = ({ choice }: { choice: Choice }) => (
+  <span className="pill" data-c={choice.colour}>
+    {choice.label}
+  </span>
+);
+
+/** Where a cell is: a table row ("t") or the property list on a row page ("p"). The list shows "Empty". */
+type Area = "t" | "p";
+type Props = { row: Page; column: Column; area: Area };
+
+const Empty = ({ area }: Props) => (area === "p" ? <span className="none">Empty</span> : null);
+const labelOf = ({ row, column }: Props) => `${column.name || "Untitled"}, ${titleOf(row)}`;
+
+/**
+ * Enter goes to the same column one row down, Escape puts the saved value back.
+ * Either way the field loses the focus, which saves it.
+ */
+const keys = (stored: string) => (event: KeyboardEvent<HTMLInputElement>) => {
+  if (isIme(event.nativeEvent)) return;
+  const here = event.currentTarget;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    const same = [...(here.closest("tbody, dl")?.querySelectorAll<HTMLElement>(`[data-col="${here.dataset.col}"]`) ?? [])];
+    const next = same[same.indexOf(here) + 1];
+    if (next) next.focus();
+    else here.blur();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    here.value = stored;
+    here.blur();
+  }
+};
+
+/** One cell, edited in place. The Name column is the row's title. */
+export function CellEditor(props: Props) {
+  const { row, column } = props;
+  const label = labelOf(props);
+  const value = cellOf(row, column);
+  const save = (next: Parameters<typeof setCell>[2]) => void setCell(row.id, column.id, next);
+  /** What is saved now, which may be newer than what this cell was drawn with. */
+  const latest = () => {
+    const page = livePage(row.id);
+    return page ? cellOf(page, column) : null;
+  };
+
+  switch (column.type) {
+    case "title":
+    case "text":
+    case "url": {
+      const stored = typeof value === "string" ? value : "";
+      const input = (
+        <input
+          key={stored}
+          className="cell"
+          data-col={column.id}
+          aria-label={label}
+          defaultValue={stored}
+          placeholder={column.type === "title" ? "Untitled" : props.area === "p" ? "Empty" : ""}
+          title={column.type === "title" ? stored : undefined}
+          spellCheck={false}
+          onKeyDown={keys(stored)}
+          onBlur={(event) => {
+            const next = event.currentTarget.value.trim();
+            if (next === (latest() ?? "")) return;
+            if (column.type === "title") renamePage(row.id, next);
+            else save(next === "" ? null : next);
+          }}
+        />
+      );
+      const link = /^[a-z][a-z0-9+.-]*:/i.test(stored) ? stored : `https://${stored}`;
+      // Only web and mail links; the engine refuses anything else too.
+      if (column.type !== "url" || !/^(https?|mailto):/i.test(link)) return input;
+      return (
+        <span className="url">
+          {input}
+          <IconButton icon="out" label={`Open ${stored}`} tabIndex={-1} onClick={() => followLink(link)} />
+        </span>
+      );
+    }
+    case "number": {
+      const stored = typeof value === "number" ? value : null;
+      const shown = stored === null ? "" : numberText(stored, column);
+      return (
+        <input
+          key={shown}
+          className="cell"
+          data-col={column.id}
+          aria-label={label}
+          inputMode="decimal"
+          defaultValue={shown}
+          placeholder={props.area === "p" ? "Empty" : ""}
+          onFocus={(event) => {
+            event.currentTarget.value = stored === null ? "" : String(stored);
+            event.currentTarget.select();
+          }}
+          onKeyDown={keys(stored === null ? "" : String(stored))}
+          onBlur={(event) => {
+            const next = readNumber(event.currentTarget.value);
+            event.currentTarget.value = shown;
+            if (next !== null && !Number.isFinite(next)) toast(`${column.name || "This column"} takes numbers only, so it was left unchanged.`);
+            else if (next !== latest()) save(next);
+          }}
+        />
+      );
+    }
+    case "checkbox":
+      return <Check {...props} checked={value === true} label={label} />;
+    case "date":
+      return <DateCell {...props} day={typeof value === "string" ? value : null} label={label} />;
+    case "select":
+    case "multi": {
+      const ids = value === null ? [] : Array.isArray(value) ? value : [value as string];
+      const chosen = (column.choices ?? []).filter((choice) => ids.includes(choice.id));
+      return (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="cell" data-col={column.id} aria-label={`${label}: ${chosen.map((each) => each.label).join(", ") || "empty"}`}>
+              {chosen.length ? <span className="pills">{chosen.map((each) => <Pill key={each.id} choice={each} />)}</span> : <Empty {...props} />}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent aria-label={column.name}>
+            {column.choices?.length ? null : <p className="gl">No choices yet. Add them from the column menu.</p>}
+            {column.type === "select" ? (
+              <DropdownMenuRadioGroup value={ids[0] ?? ""} onValueChange={(id) => save(id)}>
+                {column.choices?.map((choice) => (
+                  <DropdownMenuRadioItem key={choice.id} value={choice.id}>
+                    <Pill choice={choice} />
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            ) : (
+              column.choices?.map((choice) => (
+                <DropdownMenuCheckboxItem
+                  key={choice.id}
+                  checked={ids.includes(choice.id)}
+                  onSelect={(event) => event.preventDefault()}
+                  onCheckedChange={(on) => {
+                    const next = on ? [...ids, choice.id] : ids.filter((id) => id !== choice.id);
+                    save(next.length ? next : null);
+                  }}
+                >
+                  <Pill choice={choice} />
+                </DropdownMenuCheckboxItem>
+              ))
+            )}
+            {chosen.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem icon="x" onSelect={() => save(null)}>
+                  Clear
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      );
+    }
+  }
+}
+
+function Check({ row, column, checked, label }: Props & { checked: boolean; label: string }) {
+  const own = useRef<HTMLInputElement>(null);
+  // Uncontrolled, so a click shows at once; the saved value wins when it comes back.
+  useEffect(() => void (own.current!.checked = checked), [checked]);
+  return (
+    <span className="cell chk">
+      <input ref={own} type="checkbox" data-col={column.id} aria-label={label} defaultChecked={checked} onChange={(event) => void setCell(row.id, column.id, event.currentTarget.checked)} />
+    </span>
+  );
+}
+
+function DateCell(props: Props & { day: string | null; label: string }) {
+  const { row, column, day, label } = props;
+  const [editing, setEditing] = useState(false);
+  const latest = () => {
+    const page = livePage(row.id);
+    return page ? cellOf(page, column) : null;
+  };
+  const button = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  const changed = useRef(false);
+  useEffect(() => {
+    changed.current = false;
+    if (!editing && back.current) button.current?.focus();
+    back.current = false;
+  }, [editing]);
+  if (!editing)
+    return (
+      <button ref={button} type="button" className="cell" data-col={column.id} aria-label={`${label}: ${day ? dayText(day) : "empty"}`} onClick={() => setEditing(true)}>
+        {day ? dayText(day) : <Empty {...props} />}
+      </button>
+    );
+  /** Saves what the user changed, or what Enter confirms: an empty cell opens on today, which must not be saved by just looking. */
+  const end = (input: HTMLInputElement | null, focus: boolean, confirmed = false) => {
+    back.current = focus;
+    setEditing(false);
+    const next = input && (changed.current || confirmed) ? input.value || null : undefined;
+    if (next !== undefined && next !== latest()) void setCell(row.id, column.id, next);
+  };
+  return (
+    <input
+      className="cell"
+      type="date"
+      data-col={column.id}
+      aria-label={label}
+      // Empty, WebKit draws today in the segments but the value stays "", so typing a day alone never makes a date.
+      // A real value makes every segment real.
+      defaultValue={day ?? iso(new Date())}
+      autoFocus
+      ref={(input) => {
+        try {
+          input?.showPicker();
+        } catch {}
+      }}
+      onChange={() => (changed.current = true)}
+      onBlur={(event) => end(event.currentTarget, false)}
+      onKeyDown={(event) => {
+        if (isIme(event.nativeEvent) || (event.key !== "Enter" && event.key !== "Escape")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        end(event.key === "Enter" ? event.currentTarget : null, true, true);
+      }}
+    />
+  );
+}
+
+/** A row's properties, above its text on its own page and in the side panel. */
+export function PropList({ row, columns }: { row: Page; columns: readonly Column[] }) {
+  const shown = columns.filter((column) => column.type !== "title");
+  if (shown.length === 0) return null;
+  return (
+    <dl className="props">
+      {shown.map((column) => (
+        <div key={column.id}>
+          <dt>
+            <Icon name={TYPES[column.type][1]} />
+            <span className="cut">{column.name || "Untitled"}</span>
+          </dt>
+          <dd>
+            <CellEditor row={row} column={column} area="p" />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

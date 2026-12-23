@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
-import type { Command, Page, Settings, Workspace } from "../api.ts";
-import { ancestorsOf, childrenOf, isAlive, pageById } from "../pages.ts";
+import type { Cell, Column, Command, DatabaseSchema, Page, Settings, Workspace } from "../api.ts";
+import { ancestorsOf, childrenOf, isAlive, pageById, readSchema } from "../pages.ts";
 import { call, quitting, wait } from "./client.ts";
 import { parseDoc } from "./editor/schema.ts";
+import { schemaOf } from "./database/data.ts";
 import { makeSaver, messageOf, type Saver, type SaveStatus } from "./saver.ts";
 
 export type OpenPage = {
@@ -35,6 +36,8 @@ type State = {
   /** On a narrow window the sidebar lies over the page, and starts hidden. */
   narrow: boolean;
   overlay: boolean;
+  /** An open database row shows in a panel beside its database, not as a full page. Never on a narrow window. */
+  panel: boolean;
   toast: { text: string; undo?: () => void; key: number } | null;
 };
 
@@ -54,6 +57,7 @@ let state: State = {
   dialog: null,
   narrow: narrow.matches,
   overlay: false,
+  panel: false,
   toast: null,
 };
 
@@ -172,6 +176,10 @@ const saveRenames = async (): Promise<string | null> => {
 /** Stops typing and saves. Each result is null once that part is on disk, else the error. */
 const settle = async () => {
   await editor?.lock();
+  // A database cell or title saves when it loses the focus: let it, before the page changes under it.
+  const at = document.activeElement as HTMLElement | null;
+  if (at?.matches?.("input, .dbp h1 [role=textbox]")) at.blur();
+  await saveCells().catch((error) => toast(messageOf(error))); // Now, not after this turn: the app may be closing.
   endRename?.(); // Without an editor nothing has taken the focus from it yet.
   set({ locked: true });
   const renamed = await saveRenames();
@@ -220,11 +228,12 @@ const show = async (id: string | null, focus?: "title" | "body") => {
     return set({ open: null, status: "saved", locked: false });
   }
   const folder = state.folder!;
-  const saved = await call((client) => client.openPage({ folder, id: page.id }));
+  // A database page has no text of its own: no editor, no saver. Its title is saved by renamePage.
+  const saved = isDatabase(page) ? null : await call((client) => client.openPage({ folder, id: page.id }));
   let doc: object | null = null;
   let problem: string | null = null;
   try {
-    doc = parseDoc(saved);
+    if (saved !== null) doc = parseDoc(saved);
   } catch (error) {
     problem = messageOf(error);
   }
@@ -268,6 +277,7 @@ export const pageFailed = async (error: unknown) => {
 
 export const openPage = (id: string, focus?: "title" | "body") =>
   inTurn(async () => {
+    set({ panel: false });
     if (state.open?.id === id) {
       set({ overlay: false });
       if (focus) focusSoon(focus);
@@ -350,6 +360,108 @@ export const deleteForever = (id: string) =>
     const folder = state.folder!;
     setPages(await call((client) => client.deletePage({ folder, id })));
     set({ toast: null });
+  });
+
+/* ---------- databases ---------- */
+// A database is a page with a schema (read it with readSchema); its rows are pages: rowsOf(pages, id).
+// Rows are renamed with renamePage and deleted with trashPage, which offers Undo like any page.
+
+export const isDatabase = (page: Page) => schemaOf(page) !== null;
+/** The database a page is a row of, or null. */
+export const databaseOf = (page: Page | null | undefined) => {
+  const parent = page?.props != null ? livePage(page.parent) : null;
+  return parent && isDatabase(parent) ? parent : null;
+};
+
+/** Opens a row in the panel beside its database; on a narrow window, as a full page. */
+export const openRow = (id: string, focus?: "title" | "body") =>
+  inTurn(async () => {
+    set({ panel: !state.narrow });
+    if (state.open?.id === id) {
+      if (focus) focusSoon(focus);
+    } else if (livePage(id) && (await leave())) await show(id, focus);
+  });
+
+/** Adds a database with Name, Status and Date and one empty row, and opens it unless `open` is false. Its id, or null. */
+export const newDatabase = (parent: string | null = null, open = true) => {
+  const id = crypto.randomUUID();
+  return inTurn(async () => {
+    if (!state.folder || (open && !(await leave()))) return;
+    const folder = state.folder;
+    setPages(await call((client) => client.createDatabase({ folder, id, parent })));
+    if (open) await show(id, "title");
+  }).then(() => (livePage(id) ? id : null));
+};
+
+/** Adds an empty row at the bottom of a database. Its id, or null. */
+export const newRow = (database: string) => {
+  const id = crypto.randomUUID();
+  return inTurn(async () => {
+    const folder = state.folder!;
+    setPages(await call((client) => client.createPage({ folder, id, parent: database })));
+  }).then(() => (livePage(id) ? id : null));
+};
+
+/** One cell of a row; null empties it. The Name column is the title: use renamePage. */
+export const setCell = (id: string, column: string, value: Cell) => {
+  cells.push({ id, column, value });
+  return inTurn(saveCells);
+};
+/** Cell values not on disk yet. Leaving a page saves them in its own turn. */
+const cells: { id: string; column: string; value: Cell }[] = [];
+const saveCells = async () => {
+  const folder = state.folder!;
+  for (let cell = cells.shift(); cell; cell = cells.shift()) {
+    const { id, column, value } = cell;
+    setPages(await call((client) => client.setCell({ folder, id, column, value })));
+  }
+};
+
+/**
+ * Every column, choice and tab change: add, rename, change type, reorder, choices, filter, sort,
+ * group and date column. Pass the whole next schema. A changed type keeps only values that fit.
+ */
+export const changeSchema = (id: string, schema: DatabaseSchema) =>
+  inTurn(async () => {
+    const folder = state.folder!;
+    setPages(await call((client) => client.setSchema({ folder, id, schema })));
+  });
+
+/** Changes the schema as it is when this change gets its turn, so quick changes never undo each other. */
+export const editSchema = (id: string, change: (schema: DatabaseSchema) => DatabaseSchema) =>
+  inTurn(async () => {
+    const schema = schemaIn(id);
+    if (!schema) return;
+    const folder = state.folder!;
+    setPages(await call((client) => client.setSchema({ folder, id, schema: change(schema) })));
+  });
+
+const schemaIn = (database: string) => {
+  const schema = readSchema(livePage(database)?.schema);
+  return schema === "unreadable" ? null : schema;
+};
+
+/** Deletes a column, with Undo in a toast. Its values stay stored, so Undo brings them back too. */
+export const deleteColumn = (database: string, column: string) =>
+  inTurn(async () => {
+    const schema = schemaIn(database);
+    const at = schema?.columns.findIndex((each) => each.id === column) ?? -1;
+    const gone = schema?.columns[at];
+    if (!schema || !gone || gone.type === "title") return;
+    const folder = state.folder!;
+    const columns = schema.columns.filter((each) => each.id !== column);
+    setPages(await call((client) => client.setSchema({ folder, id: database, schema: { ...schema, columns } })));
+    toast(`Deleted column ${gone.name || "Untitled"}`, () => void putColumnBack(database, gone, at));
+  });
+
+const putColumnBack = (database: string, column: Column, at: number) =>
+  inTurn(async () => {
+    set({ toast: null });
+    const schema = schemaIn(database);
+    if (!schema || schema.columns.some((each) => each.id === column.id)) return;
+    const columns = schema.columns.toSpliced(at, 0, column);
+    const folder = state.folder!;
+    setPages(await call((client) => client.setSchema({ folder, id: database, schema: { ...schema, columns } })));
   });
 
 export const search = async (query: string) => {

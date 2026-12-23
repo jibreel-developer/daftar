@@ -2,13 +2,20 @@ import { Component, type ReactNode, useEffect, useReducer, useRef } from "react"
 import type { Page } from "../api.ts";
 import { ancestorsOf, COVERS, type Cover, PAGE_ICONS, pageById } from "../pages.ts";
 import { cn } from "./cn.ts";
+import { PropList } from "./database/Cells.tsx";
+import { schemaOf } from "./database/data.ts";
+import { DatabasePage, rowsInView } from "./database/Database.tsx";
 import { Editor } from "./editor/Editor.tsx";
 import { Icon } from "./icons.tsx";
 import { messageOf } from "./saver.ts";
 import {
   changePage,
+  databaseOf,
+  isDatabase,
   newPage,
   openPage,
+  openRow,
+  type OpenPage,
   pageFailed,
   retrySave,
   set,
@@ -73,28 +80,45 @@ class Guard extends Component<{ children: ReactNode }, { error: unknown }> {
   }
 }
 
-export function PageView({ inert }: { inert: boolean }) {
-  const open = useStore((state) => state.open);
-  const pages = useStore((state) => state.pages);
-  const page = open && pageById(pages, open.id);
+/** The open page's own parts: title, last edit, a row's properties, and its text. */
+function PageBody({ page, open }: { page: Page; open: OpenPage }) {
+  const schema = schemaOf(databaseOf(page));
   return (
+    <>
+      <Title editable={open.doc !== null} onEnter={() => document.querySelector<HTMLElement>(".tiptap")?.focus()} />
+      <Edited time={page.updatedAt} />
+      {schema && schema !== "unreadable" && <PropList row={page} columns={schema.columns} />}
+      {open.doc ? <Editor doc={open.doc} /> : <CannotShow why={open.problem} />}
+    </>
+  );
+}
+const openOf = (state: { open: OpenPage | null }) => state.open;
+
+export function PageView({ inert }: { inert: boolean }) {
+  const open = useStore(openOf);
+  const pages = useStore((state) => state.pages);
+  const panel = useStore((state) => state.panel && !state.narrow);
+  const page = open && pageById(pages, open.id);
+  // A row opened from its database shows in a panel, with the database still on the left.
+  const database = page && panel ? databaseOf(page) : null;
+  const main = database ?? page;
+  return (
+    <>
     <main id="col" inert={inert}>
-      <Bar page={page ?? null} />
+      <Bar page={main ?? null} />
       <Alerts />
-      {page && open ? (
-        <Guard key={open.opened}>
+      {main && page && open ? (
+        <Guard key={isDatabase(main) ? main.id : open.opened}>
           <div id="view">
-            {page.cover && Object.hasOwn(COVERS, page.cover) && <CoverStrip page={page} cover={page.cover as Cover} />}
-            <div className="page">
-              <IconPicker page={page} />
-              <Title editable={open.doc !== null} onEnter={() => document.querySelector<HTMLElement>(".tiptap")?.focus()} />
-              <Edited time={page.updatedAt} />
-              {open.doc ? (
-                <Editor doc={open.doc} />
-              ) : (
-                <CannotShow why={open.problem} />
-              )}
-            </div>
+            {main.cover && Object.hasOwn(COVERS, main.cover) && <CoverStrip page={main} cover={main.cover as Cover} />}
+            {isDatabase(main) ? (
+              <DatabasePage page={main} icon={<IconPicker page={main} />} />
+            ) : (
+              <div className="page">
+                {!databaseOf(page) && <IconPicker page={page} />}
+                <PageBody page={page} open={open} />
+              </div>
+            )}
           </div>
         </Guard>
       ) : (
@@ -109,6 +133,42 @@ export function PageView({ inert }: { inert: boolean }) {
         </div>
       )}
     </main>
+    {database && page && open && <RowPanel row={page} database={database} open={open} inert={inert} />}
+    </>
+  );
+}
+
+function RowPanel({ row, database, open, inert }: { row: Page; database: Page; open: OpenPage; inert: boolean }) {
+  const pages = useStore((state) => state.pages);
+  const rows = rowsInView(pages, database);
+  const at = rows.findIndex((each) => each.id === row.id);
+  const step = (by: number) => {
+    const next = rows[at + by];
+    if (next) void openRow(next.id);
+  };
+  return (
+    <aside id="panel" aria-label="Row details" inert={inert}>
+      <div className="bar">
+        <IconButton icon="x" label="Close" onClick={() => openPage(database.id)} />
+        <IconButton icon="full" label="Open as full page" onClick={() => openPage(row.id)} />
+        <IconButton icon="up" label="Previous row" disabled={at <= 0} onClick={() => step(-1)} />
+        <IconButton icon="down" label="Next row" disabled={at < 0 || at >= rows.length - 1} onClick={() => step(1)} />
+        {at >= 0 && (
+          <span className="n">
+            {at + 1} of {rows.length}
+          </span>
+        )}
+        <span className="sp" />
+        <PageMenu page={row} />
+      </div>
+      <div className="scroll">
+        <Guard key={open.opened}>
+          <div className="page">
+            <PageBody page={row} open={open} />
+          </div>
+        </Guard>
+      </div>
+    </aside>
   );
 }
 
@@ -162,13 +222,20 @@ function Bar({ page }: { page: Page | null }) {
 }
 const NO_DRAG = "electrobun-webkit-app-region-no-drag";
 
+const selectDbTitle = () => {
+  const field = document.querySelector<HTMLElement>(".dbp h1 [role=textbox]");
+  field?.focus();
+  if (field) getSelection()?.selectAllChildren(field);
+};
+
 function PageMenu({ page }: { page: Page }) {
+  const row = databaseOf(page) !== null;
   // What to do once the menu has closed, instead of giving the focus back to its button.
   const then = useRef<(() => void) | null>(null);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton icon="dots" label="Page menu" className={NO_DRAG} />
+        <IconButton icon="dots" label={row ? "Row menu" : "Page menu"} className={NO_DRAG} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -180,18 +247,24 @@ function PageMenu({ page }: { page: Page }) {
         }}
       >
         <DropdownMenuGroup>
-          <DropdownMenuItem icon="pencil" onSelect={() => (then.current = title.selectAll)}>
+          <DropdownMenuItem icon="pencil" onSelect={() => (then.current = isDatabase(page) ? selectDbTitle : title.selectAll)}>
             Rename
           </DropdownMenuItem>
-          <DropdownMenuItem icon="image" onSelect={() => (then.current = () => document.querySelector<HTMLElement>(".pico")?.click())}>
-            Change icon
-          </DropdownMenuItem>
-          <DropdownMenuItem icon="cover" onSelect={() => changePage(page.id, { cover: page.cover ? null : "green" })}>
-            {page.cover ? "Remove cover" : "Add cover"}
-          </DropdownMenuItem>
-          <DropdownMenuItem icon="plus" onSelect={() => ((then.current = () => {}), newPage(page.id))}>
-            Add a page inside
-          </DropdownMenuItem>
+          {!row && (
+            <>
+              <DropdownMenuItem icon="image" onSelect={() => (then.current = () => document.querySelector<HTMLElement>(".pico")?.click())}>
+                Change icon
+              </DropdownMenuItem>
+              <DropdownMenuItem icon="cover" onSelect={() => changePage(page.id, { cover: page.cover ? null : "green" })}>
+                {page.cover ? "Remove cover" : "Add cover"}
+              </DropdownMenuItem>
+            </>
+          )}
+          {!row && !isDatabase(page) && (
+            <DropdownMenuItem icon="plus" onSelect={() => ((then.current = () => {}), newPage(page.id))}>
+              Add a page inside
+            </DropdownMenuItem>
+          )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem icon="trash" danger onSelect={() => trashPage(page.id)}>

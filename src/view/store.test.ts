@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { Page, Workspace } from "../api.ts";
+import { newSchema, readSchema, writeProps, writeSchema } from "../pages.ts";
 import { EMPTY_DOC } from "../text.ts";
 import "./editor/schema.ts"; // Before the stand-in below, which the editor would take for a real window.
 
@@ -38,6 +39,9 @@ const engine = {
     return (pages = pages.map((each) => (each.id === id ? { ...each, title } : each)));
   },
   trashPage: async ({ id }: { id: string }) => (pages = pages.map((each) => (each.id === id ? { ...each, deletedAt: 1 } : each))),
+  restorePage: async ({ id }: { id: string }) => (pages = pages.map((each) => (each.id === id ? { ...each, deletedAt: null } : each))),
+  setSchema: async ({ id, schema }: { id: string; schema: object }) =>
+    (pages = pages.map((each) => (each.id === id ? { ...each, schema: writeSchema(schema as never) } : each))),
   saveSettings: async () => {},
   closeRequested: () => close.promise,
   closeSeen: async () => void log.push("seen"),
@@ -136,4 +140,22 @@ test("one error ends neither the menu commands nor closing", async () => {
   command.resolve("search");
   await until(() => store.getState().dialog === null);
   quiet.mockRestore();
+});
+
+test("a deleted column comes back in its place with Undo, and so does a deleted row", async () => {
+  const schema = newSchema();
+  pages = [...pages, { ...page("db"), schema: writeSchema(schema) }, { ...page("row"), parent: "db", props: writeProps({}) }];
+  store.set({ pages });
+  const names = () => (readSchema(store.getState().pages.find((each) => each.id === "db")!.schema) as typeof schema).columns.map((column) => column.name);
+  await store.deleteColumn("db", schema.columns[1]!.id);
+  expect(names()).toEqual(["Name", "Date"]);
+  store.getState().toast!.undo!();
+  await until(() => names().length === 3);
+  expect(names()).toEqual(["Name", "Status", "Date"]);
+  expect(store.getState().toast).toBeNull();
+
+  await store.trashPage("row");
+  expect(store.livePage("row")).toBeNull();
+  store.getState().toast!.undo!();
+  await until(() => store.livePage("row") !== null);
 });

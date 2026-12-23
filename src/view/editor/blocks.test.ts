@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Node } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { blockAt, dropItem, insertAfter, lineAt, matchesCommand, removeBlock, shiftBlock, TEXT_BLOCKS, type TextBlock, turnInto } from "./blocks.ts";
+import { plainText } from "../../text.ts";
 import { makeExtensions, parseDoc, schema, webAddress } from "./schema.ts";
 
 const t = (text: string) => ({ type: "text", text });
@@ -211,4 +212,18 @@ test("a pasted link gets an address that can be opened, or is plain text", () =>
   expect(href("https://a.b/c")).toEqual({ href: "https://a.b/c" });
   expect(href("page:1234")).toEqual({ href: "page:1234" });
   for (const bad of ["/local", "javascript:alert(1)", "file:///etc"]) expect(href(bad)).toBe(false);
+});
+
+test("a database card keeps only the database and the tab, and adds no search text", () => {
+  const card = { type: "databaseLink", attrs: { database: "d1", tab: "board" } };
+  const doc = JSON.stringify({ type: "doc", content: [p("above"), card, p("below")] });
+  const parsed = parseDoc(doc);
+  expect(schema.nodeFromJSON(parsed).toJSON()).toEqual(JSON.parse(doc));
+  expect(plainText(doc)).toBe("above\nbelow");
+  // Saved without a tab, it opens on Table; one whose database is gone still opens.
+  const bare = schema.nodeFromJSON({ type: "doc", content: [{ type: "databaseLink", attrs: { database: "gone" } }] });
+  expect(bare.firstChild!.attrs).toEqual({ database: "gone", tab: "table" });
+  const state = page(p("a"));
+  const next = state.apply(insertAfter(state, at(state, "a"), schema.nodeFromJSON({ type: "databaseLink", attrs: { database: "d1", tab: "calendar" } })));
+  expect(show(next.doc)).toBe("a databaseLink[]");
 });

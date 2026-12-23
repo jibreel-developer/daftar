@@ -25,9 +25,51 @@ export const Page = Schema.Struct({
   createdAt: Schema.Finite,
   updatedAt: Schema.Finite,
   deletedAt: Schema.NullOr(Schema.Finite),
+  // The JSON text as stored. Read it with `readProps` / `readSchema`, which never throw.
+  // Optional only so pages built by hand (UI tests) stay valid; the engine always sends both.
+  /** A row's values, when the page is a row of a database. */
+  props: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The columns and tab settings, when the page is a database. */
+  schema: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type Page = typeof Page.Type;
 const Pages = Schema.Array(Page);
+
+/** The fixed colours a Select choice can have. The view maps each to its light and dark pair. */
+export const COLOURS = ["grey", "brown", "orange", "yellow", "green", "blue", "purple", "red"] as const;
+export const Choice = Schema.Struct({ id: Schema.String, label: Schema.String, colour: Schema.Literals(COLOURS) });
+export type Choice = typeof Choice.Type;
+/** "title" is the one fixed Name column: its value is the row page's title, not in `props`. */
+export const Column = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  type: Schema.Literals(["title", "text", "number", "select", "multi", "date", "checkbox", "url"]),
+  /** Number columns. Rupees shows ₹ with Indian grouping. */
+  format: Schema.optionalKey(Schema.Literals(["plain", "rupees"])),
+  /** Select and Multi-select columns. Kept through a change of type, so changing back finds them. */
+  choices: Schema.optionalKey(Schema.Array(Choice)),
+});
+export type Column = typeof Column.Type;
+export const Tab = Schema.Struct({
+  /** Per column id, the values a row may have to be shown: choice ids, or true/false for a Checkbox. */
+  filter: Schema.Record(Schema.String, Schema.Array(Schema.Union([Schema.String, Schema.Boolean]))),
+  sort: Schema.NullOr(Schema.Struct({ column: Schema.String, desc: Schema.Boolean })),
+  /** Board: the Select column it groups by. Calendar: its Date column. Null: the first such column. */
+  by: Schema.NullOr(Schema.String),
+});
+export type Tab = typeof Tab.Type;
+/** What a database page keeps in `schema`, without the format number that `writeSchema` adds. */
+export const DatabaseSchema = Schema.Struct({
+  columns: Schema.Array(Column),
+  tabs: Schema.Struct({ table: Tab, board: Tab, calendar: Tab }),
+});
+export type DatabaseSchema = typeof DatabaseSchema.Type;
+/**
+ * One cell: text, URL and Date (YYYY-MM-DD) are strings, Select a choice id, Multi-select choice ids.
+ * Null empties it.
+ */
+export const Cell = Schema.Union([Schema.Null, Schema.String, Schema.Finite, Schema.Boolean, Schema.Array(Schema.String)]);
+export type Cell = typeof Cell.Type;
 
 export const Workspace = Schema.Struct({
   folder: Schema.NullOr(Schema.String),
@@ -97,6 +139,22 @@ export const Api = RpcGroup.make(
   Rpc.make("trashPage", { payload: onPage, success: Pages, error: EngineError }),
   Rpc.make("restorePage", { payload: onPage, success: Pages, error: EngineError }),
   Rpc.make("deletePage", { payload: onPage, success: Pages, error: EngineError }),
+
+  // Databases. A page created inside a database (createPage) is one of its rows.
+  /** Name, Status and Date columns and one empty row. */
+  Rpc.make("createDatabase", {
+    payload: { ...onPage, parent: Schema.NullOr(Schema.String) },
+    success: Pages,
+    error: EngineError,
+  }),
+  /** Every column and tab change. A column whose type changed keeps only the values that fit the new type. */
+  Rpc.make("setSchema", { payload: { ...onPage, schema: DatabaseSchema }, success: Pages, error: EngineError }),
+  /** One cell of a row. The Name column is the title: change it with updatePage. */
+  Rpc.make("setCell", {
+    payload: { ...onPage, column: Schema.String, value: Cell },
+    success: Pages,
+    error: EngineError,
+  }),
 
   Rpc.make("search", {
     payload: { folder: Schema.String, query: Schema.String },

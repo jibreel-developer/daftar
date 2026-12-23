@@ -6,12 +6,13 @@ import { cn } from "../cn.ts";
 import { isIme } from "../ime.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { pickPage } from "../PagePicker.tsx";
-import { livePage, titleOf } from "../store.ts";
+import { type View, VIEWS } from "../database/Database.tsx";
+import { databaseOf, getState, livePage, newDatabase, titleOf } from "../store.ts";
 import { insertAfter, lineAt, matchesCommand, TEXT_BLOCKS, type TextBlock, turnInto } from "./blocks.ts";
 import { PAGE_LINK } from "./schema.ts";
 import { choosePageFor } from "./views.ts";
 
-type Item = { id: string; group: string; label: string; icon: IconName; words: string; run: (editor: Editor) => void };
+type Item = { id: string; group: string; label: string; icon: IconName; words: string; run: (editor: Editor) => unknown };
 
 /** Puts a text block where the cursor is, or below when this one already has text. */
 const addText = (type: TextBlock) => (editor: Editor) => {
@@ -28,10 +29,10 @@ const addText = (type: TextBlock) => (editor: Editor) => {
 };
 
 /** Puts a block without text at the cursor, always with a line to go on writing below it. */
-const addObject = (editor: Editor, name: "horizontalRule" | "pageLink") => {
+const addObject = (editor: Editor, name: "horizontalRule" | "pageLink" | "databaseLink", attrs?: object) => {
   const { state } = editor;
   const { $from } = state.selection;
-  const node = state.schema.nodes[name]!.create();
+  const node = state.schema.nodes[name]!.create(attrs);
   const { tr } = state;
   let at = $from.after();
   if ($from.parent.type.name === "paragraph" && $from.parent.content.size === 0 && $from.depth === 1) {
@@ -64,11 +65,18 @@ const addLink = (editor: Editor) => {
   });
 };
 
+/** A new database inside the open page, and a card for it where "/" was typed. */
+const addDatabase = (view: View) => async (editor: Editor) => {
+  const id = await newDatabase(getState().open?.id ?? null, false);
+  if (id && !editor.isDestroyed) addObject(editor, "databaseLink", { database: id, tab: view });
+};
+
 const ITEMS: Item[] = [
   ...Object.entries(TEXT_BLOCKS).map(
     ([id, block]): Item => ({ id, group: "Text", ...block, run: addText(id as TextBlock) }),
   ),
   { id: "divider", group: "Text", label: "Divider", icon: "divider", words: "line rule hr", run: (editor) => void addObject(editor, "horizontalRule") },
+  ...VIEWS.map(([view, label, icon]): Item => ({ id: view, group: "Database", label, icon, words: "database", run: addDatabase(view) })),
   {
     id: "pagelink",
     group: "Links",
@@ -108,7 +116,11 @@ export const Slash = Extension.create({
         char: "/",
         allowSpaces: true, // "/numbered list"
         allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
-        items: ({ query }) => ITEMS.filter((item) => matchesCommand(query, item)),
+        // A row holds no database, so its "/" menu has no Database group.
+        items: ({ query }) => {
+          const row = databaseOf(livePage(getState().open?.id ?? null)) !== null;
+          return ITEMS.filter((item) => !(row && item.group === "Database") && matchesCommand(query, item));
+        },
         command: ({ editor, range, props }) => {
           editor.commands.deleteRange(range);
           props.run(editor);
@@ -197,7 +209,7 @@ export function SlashMenu() {
   if (!menu) return null;
   return (
     <div ref={box} id="slash" role="listbox" aria-label="Blocks" tabIndex={0} className="pop" onMouseDown={(event) => event.preventDefault()}>
-      {["Text", "Links"].map((group) => {
+      {["Text", "Database", "Links"].map((group) => {
         const rows = items.map((item, index) => ({ item, index })).filter(({ item }) => item.group === group);
         return (
           rows.length > 0 && (

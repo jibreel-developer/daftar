@@ -8,7 +8,11 @@ import {
   changeFolder,
   changePage,
   changeSettings,
+  databaseOf,
+  isDatabase,
+  livePage,
   movePage,
+  newDatabase,
   newPage,
   openPage,
   renamePage,
@@ -141,6 +145,7 @@ function Tree() {
   const pages = useStore((state) => state.pages);
   const expanded = useStore((state) => state.expanded);
   const openId = useStore((state) => state.open?.id);
+  const hereId = useStore((state) => databaseOf(livePage(state.open?.id ?? null))?.id); // A row is open: its database stands for it here.
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
@@ -151,7 +156,7 @@ function Tree() {
   const top = childrenOf(pages, null);
   const keys = [...favorites.map((page) => `fav:${page.id}`), ...visible(pages, expanded).map((page) => `tree:${page.id}`)];
   // One row is in the Tab order; the arrow keys go to the others.
-  const tabStop = focusRow && keys.includes(focusRow) ? focusRow : (keys.find((key) => key === `tree:${openId}`) ?? keys[0]);
+  const tabStop = focusRow && keys.includes(focusRow) ? focusRow : (keys.find((key) => key === `tree:${openId}` || key === `tree:${hereId}`) ?? keys[0]);
 
   const rowOf = (key: string | undefined) => key && nav.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"] .go`);
   const walk = (event: React.KeyboardEvent) => {
@@ -183,7 +188,8 @@ function Tree() {
     event.preventDefault();
     const box = row?.getBoundingClientRect();
     const part = box ? (event.clientY - box.top) / box.height : 1;
-    const where = part < 0.28 ? "above" : part > 0.72 ? "below" : "inside";
+    // Only rows go inside a database, so its middle is above or below.
+    const where = part < (isDatabase(page) ? 0.5 : 0.28) ? "above" : part > (isDatabase(page) ? 0.5 : 0.72) ? "below" : "inside";
     // At the end, the line goes under the last row shown, which may be inside the last page.
     const id = end ? visible(pages, expanded).at(-1)!.id : page.id;
     if (drop?.id !== id || drop.where !== where || drop.end !== end) setDrop({ id, where, end });
@@ -216,7 +222,7 @@ function Tree() {
         rowKey={key}
         page={page}
         depth={depth}
-        current={page.id === openId}
+        current={page.id === openId ? "page" : page.id === hereId ? "true" : undefined}
         tabStop={key === tabStop}
         isRenaming={renaming === key}
         rename={(on) => {
@@ -297,7 +303,7 @@ function Row(props: {
   rowKey: string;
   page: Page;
   depth: number;
-  current: boolean;
+  current: "page" | "true" | undefined;
   tabStop: boolean;
   isRenaming: boolean;
   rename: (on: boolean) => void;
@@ -309,6 +315,7 @@ function Row(props: {
   const then = useRef(false); // Rename was chosen: the closing menu must not take the focus back.
   const inTree = drag !== null;
   const name = titleOf(page);
+  const database = isDatabase(page);
   const tabIndex = tabStop ? 0 : -1;
 
   const beside = childrenOf(pages, page.parent);
@@ -317,7 +324,7 @@ function Row(props: {
   const moves: Array<[label: string, run: (() => void) | null]> = [
     ["Up", at > 0 ? () => movePage(page.id, page.parent, beside[at - 1]!.id) : null],
     ["Down", at < beside.length - 1 ? () => movePage(page.id, page.parent, beside[at + 2]?.id ?? null) : null],
-    ["Into the page above", at > 0 ? () => movePage(page.id, beside[at - 1]!.id, null) : null],
+    ["Into the page above", at > 0 && !isDatabase(beside[at - 1]!) ? () => movePage(page.id, beside[at - 1]!.id, null) : null],
     [
       "Out of this page",
       parent
@@ -354,12 +361,12 @@ function Row(props: {
         <RenameField page={page} done={() => rename(false)} />
       ) : (
         <>
-          <button type="button" className="go" tabIndex={tabIndex} aria-current={current ? "page" : undefined} onClick={() => openPage(page.id)}>
+          <button type="button" className="go" tabIndex={tabIndex} aria-current={current} onClick={() => openPage(page.id)}>
             <Icon name={page.icon} />
             <span className="cut">{name}</span>
           </button>
           <div className="act">
-            {inTree && <IconButton icon="plus" label={`Add a page inside ${name}`} tabIndex={tabIndex} onClick={() => newPage(page.id)} />}
+            {inTree && !database && <IconButton icon="plus" label={`Add a page inside ${name}`} tabIndex={tabIndex} onClick={() => newPage(page.id)} />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton icon="dots" label={`Menu for ${name}`} tabIndex={tabIndex} />
@@ -379,6 +386,11 @@ function Row(props: {
                   <DropdownMenuItem icon="star" onSelect={() => changePage(page.id, { favorite: !page.favorite })}>
                     {page.favorite ? "Remove from favorites" : "Add to favorites"}
                   </DropdownMenuItem>
+                  {!database && !databaseOf(page) && (
+                    <DropdownMenuItem icon="table" onSelect={() => newDatabase(page.id)}>
+                      Add a database inside
+                    </DropdownMenuItem>
+                  )}
                   {inTree && moves.some(([, run]) => run) && (
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger icon="up">Move</DropdownMenuSubTrigger>

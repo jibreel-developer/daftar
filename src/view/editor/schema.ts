@@ -44,6 +44,19 @@ export const PageLink = Node.create({
   renderHTML: ({ HTMLAttributes }) => ["div", HTMLAttributes],
 });
 
+/** A card that opens a database on one of its tabs. It stores only the database's id and the tab. */
+export const DatabaseLink = Node.create({
+  name: "databaseLink",
+  group: "block",
+  atom: true,
+  addAttributes: () => ({
+    database: { default: null, parseHTML: (element) => element.getAttribute("data-database"), renderHTML: ({ database }) => ({ "data-database": database }) },
+    tab: { default: "table", parseHTML: (element) => element.getAttribute("data-tab"), renderHTML: ({ tab }) => ({ "data-tab": tab }) },
+  }),
+  parseHTML: () => [{ tag: "div[data-database]" }],
+  renderHTML: ({ HTMLAttributes }) => ["div", HTMLAttributes],
+});
+
 const TextLink = Link.extend({ addAttributes: () => ({ href: { default: null, parseHTML: (element) => linkAddress(element.getAttribute("href")) } }) }).configure({
   openOnClick: false, // Following one must never navigate this window.
   defaultProtocol: "https",
@@ -70,7 +83,9 @@ const PageHeading = Heading.extend({
  * Everything a saved page can contain. Only ever add to it: a page with a block that is missing
  * here cannot be opened. `views` replaces a block with a version that also has behaviour.
  */
-export const makeExtensions = (views: { callout?: typeof Callout; pageLink?: typeof PageLink; link?: typeof TextLink } = {}): Extensions => [
+export const makeExtensions = (
+  views: { callout?: typeof Callout; pageLink?: typeof PageLink; databaseLink?: typeof DatabaseLink; link?: typeof TextLink } = {},
+): Extensions => [
   StarterKit.configure({
     link: false,
     heading: false,
@@ -84,6 +99,7 @@ export const makeExtensions = (views: { callout?: typeof Callout; pageLink?: typ
   views.link ?? TextLink,
   views.callout ?? Callout,
   views.pageLink ?? PageLink,
+  views.databaseLink ?? DatabaseLink,
 ];
 export { TextLink };
 

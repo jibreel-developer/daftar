@@ -1,4 +1,6 @@
 /** What the engine needs to know about a page's document and how to search its text. */
+import type { Column } from "./api.ts";
+import { wordsOf } from "./pages.ts";
 
 type Json = { [key: string]: unknown };
 const isObject = (value: unknown): value is Json =>
@@ -75,3 +77,17 @@ export const findIn = (text: string, query: string): [before: string, match: str
   const cut = a > 40 ? line.lastIndexOf(" ", a - 24) + 1 : 0;
   return [(cut ? "…" : "") + line.slice(cut, a), line.slice(a, b), line.slice(b, tail)];
 };
+
+/**
+ * The words of a row's values, one per line, so search finds rows by them: choice labels, not ids.
+ * Goes into `text` in the same write as `props`. Values of deleted columns are left out.
+ */
+export const propsText = (values: Record<string, unknown>, columns: readonly Column[]): string =>
+  columns
+    .flatMap((column) => wordsOf(values[column.id], column))
+    .map((word) => word.normalize("NFC").replace(/\s+/g, " ").trim())
+    .filter((line) => line !== "")
+    .join("\n");
+
+/** What search reads for a page: its document's text, then its values' text. */
+export const pageText = (docText: string, valuesText: string) => [docText, valuesText].filter((part) => part !== "").join("\n");

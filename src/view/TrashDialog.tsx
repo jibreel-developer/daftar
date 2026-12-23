@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Page } from "../api.ts";
 import { ancestorsOf, insideOf } from "../pages.ts";
 import { Icon } from "./icons.tsx";
-import { deleteForever, restorePage, set, titleOf, useStore } from "./store.ts";
+import { deleteForever, isDatabase, restorePage, set, titleOf, useStore } from "./store.ts";
 import { Button, IconButton } from "./ui/button.tsx";
 import { Confirm, Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog.tsx";
 
@@ -12,7 +12,8 @@ export function TrashDialog() {
   const trashed = pages.filter((page) => page.deletedAt !== null).sort((a, b) => b.deletedAt! - a.deletedAt!);
   const inside = (page: Page) => {
     const count = insideOf(pages, page.id).length; // Ones deleted on their own have their own line here.
-    return count === 0 ? "" : count === 1 ? "1 page inside" : `${count} pages inside`;
+    const kind = isDatabase(page) ? ["row", "rows"] : ["page", "pages"];
+    return count === 0 ? "" : `${count} ${kind[count === 1 ? 0 : 1]} inside`;
   };
   return (
     <Dialog open onOpenChange={(open) => !open && set({ dialog: null })}>
@@ -42,7 +43,7 @@ export function TrashDialog() {
                   <Button aria-label={`Restore ${titleOf(page)}`} onClick={() => restorePage(page.id)}>
                     Restore
                   </Button>
-                  <Button aria-label={`Delete forever: ${titleOf(page)}`} onClick={() => setAsking(page)}>
+                  <Button className="bad" aria-label={`Delete forever: ${titleOf(page)}`} onClick={() => setAsking(page)}>
                     Delete forever
                   </Button>
                 </li>

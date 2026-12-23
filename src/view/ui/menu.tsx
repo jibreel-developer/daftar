@@ -41,6 +41,15 @@ export const DropdownMenuRadioItem = ({ icon, swatch, children, ...props }: Item
   </Menu.RadioItem>
 );
 
+export const DropdownMenuCheckboxItem = ({ children, ...props }: ItemProps & ComponentProps<typeof Menu.CheckboxItem>) => (
+  <Menu.CheckboxItem className="mi" {...props}>
+    <span className="cut">{children}</span>
+    <Menu.ItemIndicator className="ck">
+      <Icon name="tick" />
+    </Menu.ItemIndicator>
+  </Menu.CheckboxItem>
+);
+
 export const DropdownMenuLabel = (props: ComponentProps<typeof Menu.Label>) => <Menu.Label className="gl" {...props} />;
 export const DropdownMenuSeparator = () => <Menu.Separator className="sep" />;
 
