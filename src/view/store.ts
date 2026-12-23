@@ -113,8 +113,15 @@ export const setEditor = (next: EditorHandle | null) => {
  */
 let wanted: "title" | "body" | null = null;
 const focusWanted = () => {
-  if (!wanted || !editor || (state.narrow && state.overlay)) return false;
-  editor.focus(wanted);
+  if (!wanted || (state.narrow && state.overlay)) return false;
+  if (editor) editor.focus(wanted);
+  else {
+    // A database has no editor, only its title. A row open beside it has its own editor, which may still be on its way.
+    const page = livePage(state.open?.id ?? null);
+    const title = wanted === "title" && page && isDatabase(page) ? document.querySelector<HTMLElement>(".dbp h1 [role=textbox]") : null;
+    if (!title) return false;
+    title.focus();
+  }
   wanted = null;
   return true;
 };
