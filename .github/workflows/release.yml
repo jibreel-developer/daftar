@@ -1,6 +1,6 @@
 name: Release
 
-# The Run workflow button makes a release. A pull request only builds, so the apps can be tried.
+# Runs only from the Run workflow button: Actions > Release.
 on:
   workflow_dispatch:
     inputs:
@@ -10,13 +10,11 @@ on:
         options: [patch, minor, major]
         default: patch
         required: true
-  pull_request:
-    branches: [main]
 
-# One release at a time, so two never pick the same version. A new push to a pull request replaces its older run.
+# One release at a time, so two never pick the same version.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'release' || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release
+  cancel-in-progress: false
 
 permissions: {}
 
@@ -30,7 +28,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Release only from main
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main'
         run: |
           echo "::error::Releases are made from main only. Choose main under 'Use workflow from'."
           exit 1
@@ -39,7 +37,6 @@ jobs:
           fetch-depth: 0 # the next version comes from the tags
           persist-credentials: false
       - name: Release each commit only once
-        if: github.event_name == 'workflow_dispatch'
         run: |
           tags=$(git tag --contains HEAD)
           if released=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags"); then
@@ -52,7 +49,7 @@ jobs:
       - name: Pick the version
         id: version
         env:
-          BUMP: ${{ inputs.bump }} # empty for a pull request
+          BUMP: ${{ inputs.bump }}
         run: |
           version=$(bun scripts/next-version.ts)
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -107,10 +104,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Separate job, so nothing else can write to the repository. It needs all three builds, and runs only for the button on main.
+  # Separate job, so nothing else can write to the repository. It needs all three builds.
   release:
     needs: [version, build]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
