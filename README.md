@@ -47,7 +47,7 @@ You only need to do this once for each version you download.
 
 ## Why I made it
 
-I wanted a simpler, local version of Obsidian and Notion. Both can do far more than I need. I just want to open an app, write a page, and keep a table next to it when I need one, with everything saved on my own computer.
+I wanted a simpler, local version of [Obsidian](https://obsidian.md) and [Notion](https://www.notion.com). Both can do far more than I need. I just want to open an app, write a page, and keep a table next to it when I need one, with everything saved on my own computer.
 
 So I made Daftar with pages, databases and a few formulas.
 
