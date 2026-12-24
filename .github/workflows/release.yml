@@ -1,0 +1,129 @@
+name: Release
+
+# Runs only from the Run workflow button: Actions > Release.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Release type. The first release always uses the version in package.json.
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+        required: true
+
+# One release at a time, so two never pick the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Release only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are made from main only. Choose main under 'Use workflow from'."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the next version comes from the tags
+          persist-credentials: false
+      - name: Release each commit only once
+        run: |
+          tags=$(git tag --contains HEAD)
+          if released=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags"); then
+            echo "::error::Nothing new to release. This commit is already in" $released
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4 # the Bun that Electrobun 2.0.8 puts in the app
+      - name: Pick the version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          version=$(bun scripts/next-version.ts)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Electrobun builds only for the system it runs on.
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26 # Apple silicon
+            file: macos-arm64-Daftar.dmg
+          - runner: windows-2025
+            file: win-x64-Daftar-Setup.zip
+          - runner: ubuntu-24.04
+            file: linux-x64-Daftar-Setup.tar.gz
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4 # the Bun that Electrobun 2.0.8 puts in the app
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - name: Set the version
+        run: bun pm pkg set version="$VERSION"
+      - run: bun run build
+      - name: Check the version
+        run: grep -F "\"version\":\"$VERSION\"" artifacts/stable-*-update.json
+      - name: Check the Mac app
+        if: runner.os == 'macOS'
+        run: |
+          app=build/stable-macos-arm64/Daftar.app
+          codesign --verify --deep --strict "$app"
+          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.file }}
+          path: artifacts/${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Separate job, so nothing else can write to the repository. It needs all three builds.
+  release:
+    needs: [version, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+      # gh keeps the release a draft until every file is uploaded.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$TAG" \
+            files/macos-arm64-Daftar.dmg files/win-x64-Daftar-Setup.zip files/linux-x64-Daftar-Setup.tar.gz \
+            --target "$GITHUB_SHA" --title "Daftar $TAG" --generate-notes

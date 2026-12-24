@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { LinkPicker } from "./database/Links.tsx";
 import { Icon } from "./icons.tsx";
+import { isMac } from "./keys.ts";
 import { PagePicker } from "./PagePicker.tsx";
 import { PageView } from "./PageView.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
@@ -69,7 +70,7 @@ function Welcome() {
   return (
     <main className="welcome electrobun-webkit-app-region-drag">
       <h1>Daftar</h1>
-      <p>Choose a folder to keep your notes in. Everything you write stays there, on this Mac.</p>
+      <p>Choose a folder to keep your notes in. Everything you write stays there, on this {isMac ? "Mac" : "computer"}.</p>
       {notice && (
         <p role="alert" className="problem">
           {notice}

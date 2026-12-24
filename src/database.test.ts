@@ -158,7 +158,7 @@ test("2,000 rows are listed fast", async () => {
   const db = new Database(join(folder, "notes.db"));
   const choices = readSchema(db.query<{ schema: string }, [string]>("SELECT schema FROM page WHERE id = ?").get(DB)!.schema) as DatabaseSchema;
   const choice = choices.columns[1]!.choices![0]!.id;
-  const insert = db.prepare("INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at, props) VALUES (?, ?, ?, ?, 'doc', ?, '', 1, 1, ?)");
+  const insert = db.query("INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at, props) VALUES (?, ?, ?, ?, 'doc', ?, '', 1, 1, ?)");
   db.transaction(() => {
     for (let i = 0; i < 2000; i++) insert.run(crypto.randomUUID(), DB, i + 1, `Row ${i}`, EMPTY_DOC, writeProps({ [choices.columns[1]!.id]: choice }));
   })();

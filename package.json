@@ -9,7 +9,7 @@
     "dev": "electrobun prepare && vite build && electrobun dev",
     "build": "electrobun prepare && vite build && electrobun build --env=stable",
     "typecheck": "electrobun prepare && tsc --noEmit",
-    "test": "bun test src"
+    "test": "bun test src scripts"
   },
   "dependencies": {
     "@effect/sql-sqlite-bun": "4.2.1",

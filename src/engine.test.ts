@@ -36,6 +36,9 @@ const joinedBridges = () => {
 const clientOn = (bridge: ReturnType<typeof makeBridge>) =>
   Effect.flatMap(Layer.build(clientProtocol(bridge)), (protocol) => Effect.provide(makeClient, protocol));
 
+// Windows does not let anyone move or delete a file that is open, so these cannot happen there.
+const testMovable = test.skipIf(process.platform === "win32");
+
 const temp = () => mkdtempSync(join(tmpdir(), "daftar-test-"));
 
 /** Runs one app session: engine and client start, `use` runs, everything closes. */
@@ -235,18 +238,7 @@ test("saves that cannot reach the notebook fail loudly", () =>
       const save = (change: { folder?: string; id?: string; doc?: string }) =>
         client.savePage({ folder, id, title: "", doc, ...change });
       expect((yield* Effect.flip(save({ folder: "/elsewhere" }))).message).toContain("not open");
-      renameSync(folder, `${folder}-moved`);
-      expect((yield* Effect.flip(save({}))).message).toContain("moved or replaced");
-      renameSync(`${folder}-moved`, folder);
-      yield* save({}); // Works again once the folder is back.
-
-      const [file, away] = [join(folder, "notes.db"), join(folder, "away.db")];
-      renameSync(file, away);
-      yield* Effect.sleep("300 millis"); // SQLite notices that its file was moved.
-      expect((yield* Effect.flip(save({}))).message).toContain("moved or replaced");
-      renameSync(away, file);
-      yield* save({}); // And once only the file is back.
-
+      yield* save({});
       const blocks = (...content: unknown[]) => JSON.stringify({ type: "doc", content });
       for (const bad of [
         "", "null", "text", "[]", '{"type":"doc"}', '{"type":"p","content":[]}',
@@ -260,7 +252,26 @@ test("saves that cannot reach the notebook fail loudly", () =>
     }),
   ));
 
-test("a replaced notes.db is never overwritten, and choosing its folder again loads it", async () => {
+testMovable("saves fail while the notebook is moved away, and work again once it is back", () =>
+  withNotebook((client, folder, { id }) =>
+    Effect.gen(function* () {
+      const save = () => client.savePage({ folder, id, title: "", doc });
+      renameSync(folder, `${folder}-moved`);
+      expect((yield* Effect.flip(save())).message).toContain("moved or replaced");
+      renameSync(`${folder}-moved`, folder);
+      yield* save(); // Works again once the folder is back.
+
+      const [file, away] = [join(folder, "notes.db"), join(folder, "away.db")];
+      renameSync(file, away);
+      yield* Effect.sleep("300 millis"); // SQLite notices that its file was moved.
+      expect((yield* Effect.flip(save())).message).toContain("moved or replaced");
+      renameSync(away, file);
+      yield* save(); // And once only the file is back.
+      expect(yield* client.openPage({ folder, id })).toBe(doc);
+    }),
+  ));
+
+testMovable("a replaced notes.db is never overwritten, and choosing its folder again loads it", async () => {
   const asked: string[] = [];
   let agree = false;
   await withNotebook(
@@ -457,7 +468,8 @@ test("cancelling the picker changes nothing, and it is told which notebook is op
   rmSync(root, { recursive: true });
 });
 
-test("a folder inside an app bundle is refused", async () => {
+// App bundles exist only on a Mac.
+test.skipIf(process.platform === "win32")("a folder inside an app bundle is refused", async () => {
   const root = temp();
   const inside = join(root, "Daftar.app", "Contents", "MacOS");
   mkdirSync(inside, { recursive: true });
@@ -703,7 +715,7 @@ test("a copy with equally many changes, or a shorter one, is noticed too", async
   rmSync(root, { recursive: true });
 });
 
-test("opening the file again after a disk error does not accept a copy written over it", () =>
+testMovable("opening the file again after a disk error does not accept a copy written over it", () =>
   withNotebook((client, folder, { id }) =>
     Effect.gen(function* () {
       const [file, away, backup] = [join(folder, "notes.db"), join(folder, "away.db"), `${folder}-backup`];
@@ -730,13 +742,14 @@ test("a new file time alone does not stop saving", () =>
     }),
   ));
 
-test("loading works again after the folder was moved and put back", () =>
+testMovable("loading works again after the folder was moved and put back", () =>
   withNotebook((client, folder) =>
     Effect.gen(function* () {
       const [file, away] = [join(folder, "notes.db"), join(folder, "away.db")];
       renameSync(file, away);
       yield* Effect.sleep("300 millis");
-      yield* Effect.flip(client.load());
+      // Only the Mac's own SQLite refuses to read a file that was moved. Others go on with the open one.
+      if (process.platform === "darwin") yield* Effect.flip(client.load());
       renameSync(away, file);
       expect((yield* client.load()).pages.length).toBe(1);
     }),

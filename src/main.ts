@@ -8,34 +8,39 @@ import { makeClosing } from "./closing.ts";
 import { handlers } from "./engine.ts";
 import { keepAtLeast } from "./window.ts";
 
-ApplicationMenu.setApplicationMenu([
-  { label: "Daftar", submenu: [{ role: "hide", accelerator: "h" }, { role: "quit", accelerator: "q" }] },
-  {
-    label: "File",
-    submenu: [{ label: "New Page", action: "new-page", accelerator: "n" }],
-  },
-  {
-    label: "Edit",
-    submenu: [
-      // Not the native roles: WebKit keeps one undo list for the whole window, across pages.
-      { label: "Undo", action: "undo", accelerator: "z" },
-      { label: "Redo", action: "redo", accelerator: "cmdorctrl+shift+z" },
-      { type: "separator" },
-      { role: "cut" },
-      { role: "copy" },
-      { role: "paste" },
-      { role: "selectAll" },
-    ],
-  },
-  {
-    label: "View",
-    submenu: [
-      { label: "Search", action: "search", accelerator: "k" },
-      { label: "Show or Hide Sidebar", action: "toggle-sidebar", accelerator: "\\" },
-    ],
-  },
-  { label: "Window", submenu: [{ role: "minimize", accelerator: "m" }, { role: "close", accelerator: "w" }] },
-]);
+const mac = process.platform === "darwin";
+
+// Only the Mac gets a menu. Electrobun has none on Linux, and on Windows its Cut, Copy and Paste do not reach the page.
+// There the page handles all shortcuts itself, and closing the window quits.
+if (mac)
+  ApplicationMenu.setApplicationMenu([
+    { label: "Daftar", submenu: [{ role: "hide", accelerator: "h" }, { role: "quit", accelerator: "q" }] },
+    {
+      label: "File",
+      submenu: [{ label: "New Page", action: "new-page", accelerator: "n" }],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        // Not the native roles: WebKit keeps one undo list for the whole window, across pages.
+        { label: "Undo", action: "undo", accelerator: "z" },
+        { label: "Redo", action: "redo", accelerator: "cmdorctrl+shift+z" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [
+        { label: "Search", action: "search", accelerator: "k" },
+        { label: "Show or Hide Sidebar", action: "toggle-sidebar", accelerator: "\\" },
+      ],
+    },
+    { label: "Window", submenu: [{ role: "minimize", accelerator: "m" }, { role: "close", accelerator: "w" }] },
+  ]);
 
 const commands = Effect.runSync(Queue.unbounded<Command>());
 Electrobun.events.on("application-menu-clicked", (event: any) => {
@@ -48,14 +53,16 @@ const window = new BrowserWindow({
   title: "Daftar",
   url: "views://main/index.html",
   frame: { width: 1200, height: 800 },
-  titleBarStyle: "hiddenInset", // The sidebar leaves room for the window buttons.
-  trafficLightOffset: { x: 6, y: 6 }, // In line with the buttons of the 44px top strip.
+  ...(mac && {
+    titleBarStyle: "hiddenInset", // The sidebar leaves room for the window buttons.
+    trafficLightOffset: { x: 6, y: 6 }, // In line with the buttons of the 44px top strip.
+  }),
   rpc: bridge.rpc,
   // This page can reach the engine, so it must never be replaced by a web page.
   navigationRules: JSON.stringify(["^*", "views://main/*"]),
 });
 
-keepAtLeast(window.ptr, 560, 420);
+if (mac) keepAtLeast(window.ptr, 560, 420);
 
 // Closing: veto the native close, let the UI flush, close the database, then really quit.
 const closing = makeClosing({

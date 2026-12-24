@@ -14,5 +14,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "electrobun.config.ts"]
+  "include": ["src", "scripts", "electrobun.config.ts"]
 }

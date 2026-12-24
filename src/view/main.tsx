@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { isIme } from "./ime.ts";
+import { commandOf, isMac, isReload } from "./keys.ts";
 import { getState, runCommand, sidebarShown, start, toggleSidebar } from "./store.ts";
 
 // The default menu offers Reload, which would drop unsaved text, and opening links in this window.
@@ -28,13 +29,17 @@ document.addEventListener(
   true,
 );
 
-// The menu bar has these too. WebKit offers a key to the page first, and to the menu only if it is not used here.
+// Windows and Linux put their own title bar above the page, so nothing needs room for the Mac's window buttons.
+document.documentElement.toggleAttribute("data-titlebar", !isMac);
+
+// The Mac's menu bar has these too. WebKit offers a key to the page first, and to the menu only if it is not used here.
 document.addEventListener("keydown", (event) => {
   document.documentElement.toggleAttribute("data-keys", true); // Nothing moves when the keyboard asks for it.
   if (event.key === "Escape" && !isIme(event) && !event.defaultPrevented && getState().narrow && sidebarShown(getState())) toggleSidebar(false);
-  if (!event.metaKey || event.shiftKey || event.altKey || event.ctrlKey) return;
-  const command = ({ k: "search", n: "new-page", "\\": "toggle-sidebar" } as const)[event.key.toLowerCase()];
+  if (isReload(event)) event.preventDefault(); // It would drop unsaved text.
+  const command = commandOf(event);
   if (!command) return;
+  if ((command === "undo" || command === "redo") && event.defaultPrevented) return; // The text or the title did it.
   event.preventDefault();
   runCommand(command);
 });

@@ -518,6 +518,9 @@
   .bar:has(#openside) {
     padding-left: 84px;
   }
+  [data-titlebar] :is(.strip, .bar:has(#openside)) {
+    padding-left: 8px;
+  }
   #openside {
     margin-right: 4px;
   }
