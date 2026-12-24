@@ -19,7 +19,7 @@ ApplicationMenu.setApplicationMenu([
     submenu: [
       // Not the native roles: WebKit keeps one undo list for the whole window, across pages.
       { label: "Undo", action: "undo", accelerator: "z" },
-      { label: "Redo", action: "redo", accelerator: "shift+z" },
+      { label: "Redo", action: "redo", accelerator: "cmdorctrl+shift+z" },
       { type: "separator" },
       { role: "cut" },
       { role: "copy" },
