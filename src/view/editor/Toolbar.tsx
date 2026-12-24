@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Icon } from "../icons.tsx";
+import { shown as shownKeys } from "../keys.ts";
 import { pickPage } from "../PagePicker.tsx";
 
 const STYLES: Array<{ mark: string; label: string; keys: string; face: ReactNode }> = [
@@ -114,7 +115,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
   return (
     <div id="fmt" ref={bar} role="toolbar" aria-label="Text style" onMouseDown={(event) => event.preventDefault()} onKeyDown={move}>
       {STYLES.map(({ mark, label, keys, face: content }, index) =>
-        face(mark, label, keys, editor.isActive(mark), () => editor.commands.toggleMark(mark), content, index === 0),
+        face(mark, label, shownKeys(keys), editor.isActive(mark), () => editor.commands.toggleMark(mark), content, index === 0),
       )}
       {face("link", editor.isActive("link") ? "Remove link" : "Link", "", editor.isActive("link"), link, <Icon name="link" />)}
     </div>

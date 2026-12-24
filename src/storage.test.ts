@@ -92,7 +92,8 @@ test("an existing backup is never overwritten", async () => {
   rmSync(root, { recursive: true });
 });
 
-test("when no backup can be made, the notebook is not touched", async () => {
+// Windows has no read-only folders: chmod does nothing to them there.
+test.skipIf(process.platform === "win32")("when no backup can be made, the notebook is not touched", async () => {
   const { root, folder, file } = format1();
   const before = readFileSync(file);
   chmodSync(folder, 0o555);

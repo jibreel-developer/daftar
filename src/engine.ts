@@ -141,7 +141,7 @@ export const handlers = (host: Host) =>
         openLink: ({ url }) =>
           Effect.try({
             try: () => {
-              if (!host.openExternal(webLink(url))) throw new Error("no app on this Mac can open it.");
+              if (!host.openExternal(webLink(url))) throw new Error(`no app on this ${process.platform === "darwin" ? "Mac" : "computer"} can open it.`);
             },
             catch: (error) => error,
           }).pipe(orEngineError("Cannot open the link")),

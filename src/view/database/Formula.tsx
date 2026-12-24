@@ -4,6 +4,7 @@ import { checkOf, fromNames, resultOf, toNames } from "../../formula.ts";
 import { schemaOf, writeSchema } from "../../pages.ts";
 import { cn } from "../cn.ts";
 import { isIme } from "../ime.ts";
+import { hasMod, shown } from "../keys.ts";
 import { onLeave, titleOf, toast, trySchema, useStore } from "../store.ts";
 import { Button } from "../ui/button.tsx";
 import { DropdownMenuItem } from "../ui/menu.tsx";
@@ -151,7 +152,7 @@ export function FormulaEditor({ database, column, first, close, onCloseAutoFocus
       }}
       onDragStart={(event) => event.stopPropagation()} // Text dragged here is not the header being dragged.
       onKeyDown={(event: KeyboardEvent) => {
-        if (isIme(event.nativeEvent) || event.key !== "Enter" || !event.metaKey) return;
+        if (isIme(event.nativeEvent) || event.key !== "Enter" || !hasMod(event)) return;
         event.preventDefault();
         void save();
       }}
@@ -191,7 +192,7 @@ export function FormulaEditor({ database, column, first, close, onCloseAutoFocus
         <Button variant="plain" onClick={close}>
           Cancel
         </Button>
-        <Button variant="primary" title="Save (⌘↩)" disabled={!look.save || saving} onClick={() => void save()}>
+        <Button variant="primary" title={`Save (${shown("⌘↩")})`} disabled={!look.save || saving} onClick={() => void save()}>
           Save
         </Button>
       </div>

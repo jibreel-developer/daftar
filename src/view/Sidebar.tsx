@@ -4,6 +4,7 @@ import { ancestorsOf, childrenOf, isAlive, pageById } from "../pages.ts";
 import { SIDEBAR } from "../sidebar.ts";
 import { cn } from "./cn.ts";
 import { Icon } from "./icons.tsx";
+import { isMac, shown } from "./keys.ts";
 import {
   changeFolder,
   changePage,
@@ -49,10 +50,10 @@ export function Sidebar() {
   return (
     <aside id="side" aria-label="Sidebar" style={{ width }}>
       <div className="strip electrobun-webkit-app-region-drag">
-        <IconButton icon="side" label="Hide sidebar" title="Hide sidebar (⌘\)" className={NO_DRAG} onClick={() => toggleSidebar(false)} />
+        <IconButton icon="side" label="Hide sidebar" title={`Hide sidebar (${shown("⌘\\")})`} className={NO_DRAG} onClick={() => toggleSidebar(false)} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <IconButton icon="compose" label="New page" title="New page (⌘N)" className={NO_DRAG} />
+            <IconButton icon="compose" label="New page" title={`New page (${shown("⌘N")})`} className={NO_DRAG} />
           </DropdownMenuTrigger>
           <DropdownMenuContent aria-label="New page">
             <DropdownMenuItem icon="doc" onSelect={() => newPage()}>
@@ -68,7 +69,7 @@ export function Sidebar() {
         <button type="button" id="find" onClick={() => set({ dialog: "search" })}>
           <Icon name="search" />
           <span>Search</span>
-          <kbd>⌘K</kbd>
+          <kbd>{shown("⌘K")}</kbd>
         </button>
       </div>
       <Tree />
@@ -81,7 +82,7 @@ export function Sidebar() {
           <DropdownMenuTrigger asChild>
             <button type="button" id="book" className="fb" title={folder}>
               <Icon name="folder" />
-              <span className="cut">{folder.split("/").at(-1)}</span>
+              <span className="cut">{folder.split(isMac ? "/" : /[\\/]/).at(-1)}</span>
               <Icon name="down" />
             </button>
           </DropdownMenuTrigger>

@@ -7,6 +7,7 @@ import { schemaOf, shownColumns } from "./database/data.ts";
 import { DatabasePage, rowsInView } from "./database/Database.tsx";
 import { Editor } from "./editor/Editor.tsx";
 import { Icon } from "./icons.tsx";
+import { shown } from "./keys.ts";
 import { messageOf } from "./saver.ts";
 import {
   changePage,
@@ -184,7 +185,7 @@ function Bar({ page }: { page: Page | null }) {
   const path = page ? ancestorsOf(pages, page).reverse() : [];
   return (
     <div className="bar electrobun-webkit-app-region-drag" id="bar">
-      {!sidebar && <IconButton id="openside" icon="side" label="Show sidebar" title="Show sidebar (⌘\)" className={NO_DRAG} onClick={() => toggleSidebar(true)} />}
+      {!sidebar && <IconButton id="openside" icon="side" label="Show sidebar" title={`Show sidebar (${shown("⌘\\")})`} className={NO_DRAG} onClick={() => toggleSidebar(true)} />}
       <nav id="crumbs" aria-label="Breadcrumb">
         {page && (
           <ol>
