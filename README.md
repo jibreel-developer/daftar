@@ -4,7 +4,46 @@
 
 Daftar is a desktop app for notes and simple databases. Everything you write stays in a folder you choose on your own computer, and you don't need an account.
 
-> **This is an early version (0.0.1).** Keep a backup of your notebook folder.
+> **This is an early version.** Keep a backup of your notebook folder.
+
+## Download
+
+[Download the latest version](https://github.com/jibreel-developer/daftar/releases/latest) and pick the file for your computer:
+
+| Computer | File |
+|---|---|
+| Mac with Apple silicon, macOS 14 or newer | `macos-arm64-Daftar.dmg` |
+| Windows 11, 64-bit Intel or AMD | `win-x64-Daftar-Setup.zip` |
+| Linux, 64-bit Intel or AMD, Ubuntu 24.04 or newer | `linux-x64-Daftar-Setup.tar.gz` |
+
+> **The Windows and Linux versions are new, and I haven't tested them myself yet.** I use Daftar on a Mac. If something doesn't work, please [open an issue](https://github.com/jibreel-developer/daftar/issues).
+
+I haven't paid for Apple's or Microsoft's signing, so your computer will warn you the first time.
+
+**Mac**
+
+1. Open the `.dmg` and drag Daftar into your Applications folder.
+2. Try to open Daftar once, then close the warning.
+3. Go to System Settings > Privacy & Security and scroll down.
+4. Click **Open Anyway** next to the message about Daftar, then confirm.
+
+You only need to do this once for each version you download.
+
+**Windows**
+
+1. Extract the whole `.zip`. The setup needs the other files in it.
+2. Run the setup file.
+3. If Windows SmartScreen stops it, click **More info**, then **Run anyway**.
+
+**Linux**
+
+1. Install what Daftar needs. On Ubuntu or Debian:
+
+   ```bash
+   sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2
+   ```
+
+2. Extract the `.tar.gz` and run the file called `installer`.
 
 ## Why I made it
 
@@ -18,7 +57,7 @@ So I made Daftar with pages, databases and a few formulas.
 - Pages inside pages, favourites, icons and covers, and a trash you can restore from
 - Headings, lists, checklists, quotes, callouts, code, dividers, and links to pages or websites
 - Type `/` to add a block, or drag blocks to move them
-- Search across all pages with `Cmd+K`
+- Search across all pages with `Cmd+K`, or `Ctrl+K` on Windows and Linux
 
 **Databases**
 - Table, board and calendar views, with sorting and filters
@@ -38,14 +77,13 @@ There are light and dark themes, and the fonts cover both Latin and Devanagari, 
 - A notebook is one SQLite file, `notes.db`, in the folder you pick.
 - To back it up or move it, quit Daftar and copy the folder.
 - The file is not encrypted. Anyone who can read the folder can read your notes.
-- Settings like the theme and the last folder you opened are kept separately, in your user Library on macOS.
+- Settings like the theme and the last folder you opened are kept separately, in your user Library on macOS, in `AppData\Local` on Windows and in `~/.local/share` on Linux.
 
 ## Requirements
 
-Daftar is built with Electrobun, a cross-platform framework for macOS, Windows and Linux. So far I've only built and tested it on macOS, so Windows and Linux may need changes to the code.
-
-- A Mac with Apple silicon, running macOS 14 or newer
-- [Bun](https://bun.sh), to build it
+- A Mac with Apple silicon running macOS 14 or newer, a 64-bit Intel or AMD PC running Windows 11, or one running Ubuntu 24.04 or newer
+- On Linux, the packages listed under [Download](#download). I've only listed the names for Ubuntu and Debian. Other distributions need their own packages for GTK 3, WebKitGTK 4.1, Ayatana AppIndicator and librsvg.
+- [Bun](https://bun.sh), only if you want to build it yourself
 
 ## Build it yourself
 
@@ -59,7 +97,7 @@ bun install
 bun run build
 ```
 
-You'll find the app in `build/` and a `.dmg` in `artifacts/`. It isn't signed or notarized, so macOS may warn you if you open a copy that was downloaded or sent to you.
+This builds Daftar for the system you run it on. You'll find the app in `build/`, and the file to install or share in `artifacts/`: a `.dmg` on a Mac, a `Setup.zip` on Windows and a `Setup.tar.gz` on Linux. It isn't signed by Apple or Microsoft, so anyone you send it to will need the same first steps as in [Download](#download).
 
 ## Development
 
@@ -74,6 +112,8 @@ Built with [Electrobun](https://electrobun.dev), [Effect](https://effect.website
 
 - `src/`: the main process, including storage, formulas and links
 - `src/view/`: the interface
+
+To make a release, open **Actions > Release > Run workflow** on GitHub, keep the branch on `main`, and choose patch, minor or major. It picks the next version, builds all three systems and publishes them together.
 
 ## Inspiration
 
