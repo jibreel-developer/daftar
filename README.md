@@ -12,11 +12,12 @@ Daftar is a desktop app for notes and simple databases. Everything you write sta
 
 | Computer | File |
 |---|---|
-| Mac with Apple silicon, macOS 14 or newer | `macos-arm64-Daftar.dmg` |
-| Windows 11, 64-bit Intel or AMD | `win-x64-Daftar-Setup.zip` |
-| Linux, 64-bit Intel or AMD, Ubuntu 24.04 or newer | `linux-x64-Daftar-Setup.tar.gz` |
+| Mac with Apple silicon, macOS 14 or newer | `Daftar.dmg` |
+| Windows 11, 64-bit Intel or AMD | `Daftar-windows-x64.zip` |
+| Windows 11 on ARM | `Daftar-windows-arm64.zip` |
+| Linux, 64-bit Intel or AMD, Ubuntu 24.04 or newer | `Daftar-linux-x86_64.tar.gz` |
 
-> **The Windows and Linux versions are new, and I haven't tested them myself yet.** I use Daftar on a Mac. If something doesn't work, please [open an issue](https://github.com/jibreel-developer/daftar/issues).
+> **The Windows and Linux versions are new, and I haven't tested them myself yet.** That includes the one for Windows on ARM. I use Daftar on a Mac. If something doesn't work, please [open an issue](https://github.com/jibreel-developer/daftar/issues).
 
 I haven't paid for Apple's or Microsoft's signing, so your computer will warn you the first time.
 
@@ -81,7 +82,7 @@ There are light and dark themes, and the fonts cover both Latin and Devanagari, 
 
 ## Requirements
 
-- A Mac with Apple silicon running macOS 14 or newer, a 64-bit Intel or AMD PC running Windows 11, or one running Ubuntu 24.04 or newer
+- A Mac with Apple silicon running macOS 14 or newer, a PC running Windows 11 (64-bit Intel or AMD, or ARM), or a 64-bit Intel or AMD PC running Ubuntu 24.04 or newer
 - On Linux, the packages listed under [Download](#download). I've only listed the names for Ubuntu and Debian. Other distributions need their own packages for GTK 3, WebKitGTK 4.1, Ayatana AppIndicator and librsvg.
 - [Bun](https://bun.sh), only if you want to build it yourself
 

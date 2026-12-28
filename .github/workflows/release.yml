@@ -65,6 +65,8 @@ jobs:
             file: macos-arm64-Daftar.dmg
           - runner: windows-2025
             file: win-x64-Daftar-Setup.zip
+          - runner: windows-11-arm
+            file: win-arm64-Daftar-Setup.zip
           - runner: ubuntu-24.04
             file: linux-x64-Daftar-Setup.tar.gz
     runs-on: ${{ matrix.runner }}
@@ -104,7 +106,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Separate job, so nothing else can write to the repository. It needs all three builds.
+  # Separate job, so nothing else can write to the repository. It needs every build.
   release:
     needs: [version, build]
     if: github.ref == 'refs/heads/main'
@@ -117,6 +119,20 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      # Each build goes out twice: with the version in its name, and under a name that never changes.
+      - name: Name the files
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir release
+          add() {
+            cp "files/$1" "release/Daftar-$VERSION$2"
+            cp "files/$1" "release/Daftar$2"
+          }
+          add macos-arm64-Daftar.dmg .dmg
+          add win-x64-Daftar-Setup.zip -windows-x64.zip
+          add win-arm64-Daftar-Setup.zip -windows-arm64.zip
+          add linux-x64-Daftar-Setup.tar.gz -linux-x86_64.tar.gz
       # gh keeps the release a draft until every file is uploaded.
       - name: Publish the release
         env:
@@ -124,6 +140,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: v${{ needs.version.outputs.version }}
         run: |
-          gh release create "$TAG" \
-            files/macos-arm64-Daftar.dmg files/win-x64-Daftar-Setup.zip files/linux-x64-Daftar-Setup.tar.gz \
+          gh release create "$TAG" release/* \
             --target "$GITHUB_SHA" --title "Daftar $TAG" --generate-notes
