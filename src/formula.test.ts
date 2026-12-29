@@ -19,6 +19,7 @@ const page = (id: string, parent: string | null, more: Partial<Page>): Page => (
   createdAt: tick,
   updatedAt: tick,
   deletedAt: null,
+  kind: "page",
   ...more,
 });
 const tab = { filter: {}, sort: null, by: null };

@@ -4,11 +4,13 @@ import { cn } from "./cn.ts";
 import { LinkPicker } from "./database/Links.tsx";
 import { Icon } from "./icons.tsx";
 import { isMac } from "./keys.ts";
+import { MoveDialog } from "./MoveDialog.tsx";
 import { PagePicker } from "./PagePicker.tsx";
 import { PageView } from "./PageView.tsx";
+import { hasTwin, NewProject, ProjectList } from "./Projects.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
-import { changeFolder, focusBehind, isDark, isSidebarDark, set, sendWindowTitle, showBackdrop, sidebarShown, toggleSidebar, useStore, pageTitleOf } from "./store.ts";
+import { changeFolder, focusBehind, goToProject, isDark, isSidebarDark, set, sendWindowTitle, showBackdrop, sidebarShown, toggleSidebar, useStore, pageTitleOf } from "./store.ts";
 import { ThemePanel } from "./ThemePanel.tsx";
 import { title } from "./Title.tsx";
 import { TrashDialog } from "./TrashDialog.tsx";
@@ -52,6 +54,9 @@ export function App() {
       <>
         {edge}
         <Welcome />
+        {dialog === "projects" && <ProjectList />}
+        {dialog === "new-project" && <NewProject />}
+        <Toast />
       </>
     );
   return (
@@ -62,12 +67,15 @@ export function App() {
           Skip to page
         </button>
       )}
-      {sidebar && <Sidebar key={folder} />}
+      {sidebar && <Sidebar />}
       {over && <div id="scrim" className={cn(dialog === "theme" && "clear")} onClick={() => toggleSidebar(false)} />}
       <PageView inert={over} />
       {dialog === "search" && <SearchDialog />}
       {dialog === "trash" && <TrashDialog />}
       {dialog === "theme" && sidebar && <ThemePanel />}
+      {dialog === "projects" && <ProjectList />}
+      {dialog === "new-project" && <NewProject />}
+      {typeof dialog === "object" && dialog && <MoveDialog id={dialog.move} />}
       <PagePicker />
       <LinkPicker />
       <Toast />
@@ -77,7 +85,8 @@ export function App() {
 
 /** Gives the page the custom properties of the chosen theme. */
 function useTheme() {
-  const { look, accent, theme } = useStore((state) => state.settings);
+  const { look, accent } = useStore((state) => state.theme);
+  const theme = useStore((state) => state.settings.theme);
   const glass = useStore((state) => state.glass);
   const dark = useStore(isDark);
   const groundDark = useStore(isSidebarDark);
@@ -100,6 +109,7 @@ function useTheme() {
 
 function Welcome() {
   const notice = useStore((state) => state.notice);
+  const projects = useStore((state) => state.projects);
   return (
     <main className="welcome electrobun-webkit-app-region-drag">
       <h1>Daftar</h1>
@@ -109,10 +119,37 @@ function Welcome() {
           {notice}
         </p>
       )}
-      <Button variant="primary" className="electrobun-webkit-app-region-no-drag" onClick={() => changeFolder()}>
-        <Icon name="folder" />
-        Choose folder
-      </Button>
+      <div className="flex justify-center gap-2 electrobun-webkit-app-region-no-drag">
+        <Button variant="primary" onClick={() => changeFolder()}>
+          <Icon name="folder" />
+          Choose folder
+        </Button>
+        <Button onClick={() => set({ dialog: "new-project" })}>
+          <Icon name="plus" />
+          New project
+        </Button>
+      </div>
+      {projects.some((each) => each.found) && (
+        <nav aria-label="Projects" className="electrobun-webkit-app-region-no-drag">
+          <p>Or open a project:</p>
+          <ul>
+            {projects.map(
+              (each) =>
+                each.found && (
+                  <li key={each.folder}>
+                    <button type="button" className="mi" title={each.folder} onClick={() => goToProject(each.folder)}>
+                      <Icon name={each.icon} />
+                      <span className="min-w-0">
+                        <span className="cut block">{each.name}</span>
+                        {hasTwin(projects, each) && <small>{each.folder}</small>}
+                      </span>
+                    </button>
+                  </li>
+                ),
+            )}
+          </ul>
+        </nav>
+      )}
     </main>
   );
 }

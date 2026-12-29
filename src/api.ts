@@ -13,21 +13,20 @@ export const Look = Schema.Struct({
   grain: Percent,
 });
 export type Look = typeof Look.Type;
+/** A project's own colours. The accent is for links, the focus, main buttons and what is on. */
+export const Theme = Schema.Struct({ look: Look, accent: Schema.Literals(ACCENTS) });
+export type Theme = typeof Theme.Type;
 export type Accent = (typeof ACCENTS)[number];
 /** What shows behind the window: nothing, or the blurred desktop, made for light or for dark colours over it. */
 export const Backdrop = Schema.Literals(["none", "light", "dark"]);
 export type Backdrop = typeof Backdrop.Type;
 
-/** What the app remembers on this Mac. It is not part of the notebook. */
+/** What the app remembers on this Mac, the same for all projects. */
 export const Settings = Schema.Struct({
-  look: Look,
-  /** For links, the focus, main buttons and what is on. */
-  accent: Schema.Literals(ACCENTS),
   /** Light or dark, for the whole app. A look can choose otherwise for the sidebar. */
   theme: Schema.Literals(["system", "light", "dark"]),
   sidebarWidth: Schema.Finite,
   sidebarOpen: Schema.Boolean,
-  lastPage: Schema.NullOr(Schema.String),
 });
 export type Settings = typeof Settings.Type;
 
@@ -43,6 +42,8 @@ export const Page = Schema.Struct({
   createdAt: Schema.Finite,
   updatedAt: Schema.Finite,
   deletedAt: Schema.NullOr(Schema.Finite),
+  /** A folder holds pages, databases and folders. It has no text, cover, columns or values, and is never a favorite. */
+  kind: Schema.Literals(["page", "folder"]),
   // The JSON text as stored. Read it with `readProps` / `readSchema`, which never throw.
   // Optional only so pages built by hand (UI tests) stay valid; the engine always sends both.
   /** A row's values, when the page is a row of a database. */
@@ -113,10 +114,30 @@ export const Change = Schema.Struct({
 });
 export type Change = typeof Change.Type;
 
+/** A project is a notebook, and `folder` is where it is on disk. */
+export const Project = Schema.Struct({
+  folder: Schema.String,
+  name: Schema.String,
+  icon: Schema.String,
+  /** False when its notes.db is not there, or its disk does not answer. */
+  found: Schema.Boolean,
+});
+export type Project = typeof Project.Type;
+const Projects = Schema.Array(Project);
+
 export const Workspace = Schema.Struct({
+  /** The open project's folder, or null when none is open. */
   folder: Schema.NullOr(Schema.String),
   pages: Pages,
+  /** The page that was open last in this project. It may be gone by now. */
+  lastPage: Schema.NullOr(Schema.String),
+  /** The open project's colours; plain grey when none is open. */
+  theme: Theme,
   settings: Settings,
+  /** In the order they were added, the open one included. */
+  projects: Projects,
+  /** The folder where createProject puts a new one unless another is picked. Null: one must be picked. */
+  newProjectIn: Schema.NullOr(Schema.String),
   notice: Schema.NullOr(Schema.String),
 });
 export type Workspace = typeof Workspace.Type;
@@ -127,25 +148,58 @@ export const Hit = Schema.Struct({ id: Schema.String, title: Parts, text: Parts 
 export type Hit = typeof Hit.Type;
 
 /** Menu bar items the UI carries out. */
-export const Command = Schema.Literals(["new-page", "search", "toggle-sidebar", "undo", "redo"]);
+export const Command = Schema.Literals([
+  "new-page", "search", "toggle-sidebar", "undo", "redo", "new-project", "all-projects",
+  // By their place in the list.
+  "project-1", "project-2", "project-3", "project-4", "project-5", "project-6", "project-7", "project-8", "project-9",
+]);
 export type Command = typeof Command.Type;
 
 export class EngineError extends Schema.TaggedError<EngineError>()("EngineError", {
   message: Schema.String,
 }) {}
 
-// `folder` lets the engine refuse a change that was meant for a different notebook.
+// `folder` is always a notebook's folder on disk, never a folder of pages. It lets the engine refuse a change that was meant for a different notebook.
 const onPage = { folder: Schema.String, id: Schema.String };
 
 export const Api = RpcGroup.make(
   Rpc.make("load", { success: Workspace, error: EngineError }),
-  // Null means the user cancelled and nothing changed. `unsaved` is why the open page could not
+  // The next three open another project. Null means nothing changed, as the user cancelled. An error leaves the
+  // project open that was open. `unsaved` is why the open page could not
   // be saved, if it could not; the user must then agree to lose those changes first.
+  /** Asks for a folder and opens it, adding it to the projects. One without notes becomes a new notebook. */
   Rpc.make("chooseFolder", {
     payload: { unsaved: Schema.NullOr(Schema.String) },
     success: Schema.NullOr(Workspace),
     error: EngineError,
   }),
+  /** Opens a project of the list. Null also when it is the open one. Never makes a notebook where there is none. */
+  Rpc.make("switchProject", {
+    payload: { folder: Schema.String, unsaved: Schema.NullOr(Schema.String) },
+    success: Schema.NullOr(Workspace),
+    error: EngineError,
+  }),
+  /** Makes a folder named after the project inside `parent`, and opens it. `parent` is one from pickProjectParent, or null for `newProjectIn`. */
+  Rpc.make("createProject", {
+    payload: { name: Schema.String, parent: Schema.NullOr(Schema.String), unsaved: Schema.NullOr(Schema.String) },
+    success: Schema.NullOr(Workspace),
+    error: EngineError,
+  }),
+  /** Asks for the folder to put a new project in. Null when cancelled. */
+  Rpc.make("pickProjectParent", { success: Schema.NullOr(Schema.String), error: EngineError }),
+  // These work on every project of the list, and return the list where it changes.
+  /** Only what is given changes. An empty name goes back to the folder's own. The folder on disk is never renamed. */
+  Rpc.make("updateProject", {
+    payload: { folder: Schema.String, name: Schema.optionalKey(Schema.String), icon: Schema.optionalKey(Schema.String) },
+    success: Projects,
+    error: EngineError,
+  }),
+  /** The list as it is now: a folder may have gone, or come back. */
+  Rpc.make("listProjects", { success: Projects }),
+  /** Takes a project off the list and leaves its files alone. Refused for the open one. */
+  Rpc.make("removeProject", { payload: { folder: Schema.String }, success: Projects, error: EngineError }),
+  Rpc.make("saveTheme", { payload: { folder: Schema.String, theme: Theme }, error: EngineError }),
+  Rpc.make("saveLastPage", { payload: { folder: Schema.String, id: Schema.NullOr(Schema.String) }, error: EngineError }),
   Rpc.make("saveSettings", { payload: Settings, error: EngineError }),
 
   Rpc.make("openPage", { payload: onPage, success: Schema.String, error: EngineError }),
@@ -157,6 +211,12 @@ export const Api = RpcGroup.make(
   }),
   // The calls below return the whole page list as it is after the change.
   Rpc.make("createPage", {
+    payload: { ...onPage, parent: Schema.NullOr(Schema.String) },
+    success: Pages,
+    error: EngineError,
+  }),
+  /** An empty folder of pages. `parent` is null or another such folder. updatePage (title and icon), movePage and the trash work on it too. */
+  Rpc.make("createPageFolder", {
     payload: { ...onPage, parent: Schema.NullOr(Schema.String) },
     success: Pages,
     error: EngineError,

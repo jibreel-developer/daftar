@@ -5,7 +5,7 @@ import { linkedRows, type Side } from "../../links.ts";
 import { cn } from "../cn.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { isIme } from "../ime.ts";
-import { followLink, latestCell, openRow, renamePage, setCell, titleOf, toast, useStore } from "../store.ts";
+import { followLink, getState, latestCell, openRow, renamePage, setCell, titleOf, toast, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -78,7 +78,8 @@ export function CellEditor(props: Props) {
   const { row, column } = props;
   const label = labelOf(props);
   const value = cellOf(row, column);
-  const save = (next: Parameters<typeof setCell>[2]) => void setCell(row.id, column.id, next);
+  const [folder] = useState(() => getState().folder!); // A field may end after another project was opened.
+  const save = (next: Parameters<typeof setCell>[2]) => void setCell(row.id, column.id, next, folder);
   /** May be newer than what this cell was drawn with. */
   const latest = () => latestCell(row.id, column);
 
@@ -101,7 +102,7 @@ export function CellEditor(props: Props) {
           onBlur={(event) => {
             const next = event.currentTarget.value.trim();
             if (next === (latest() ?? "")) return;
-            if (column.type === "title") renamePage(row.id, next);
+            if (column.type === "title") renamePage(row.id, next, folder);
             else save(next === "" ? null : next);
           }}
         />
@@ -349,6 +350,7 @@ function Check({ row, column, checked, label }: Props & { checked: boolean; labe
 function DateCell(props: Props & { day: string | null; label: string }) {
   const { row, column, day, label } = props;
   const [editing, setEditing] = useState(false);
+  const [folder] = useState(() => getState().folder!);
   const button = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
   const changed = useRef(false);
@@ -369,7 +371,7 @@ function DateCell(props: Props & { day: string | null; label: string }) {
     back.current = focus;
     setEditing(false);
     const next = input && (changed.current || confirmed) ? input.value || null : undefined;
-    if (next !== undefined && next !== latestCell(row.id, column)) void setCell(row.id, column.id, next);
+    if (next !== undefined && next !== latestCell(row.id, column)) void setCell(row.id, column.id, next, folder);
   };
   return (
     <input

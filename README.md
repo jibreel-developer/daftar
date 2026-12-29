@@ -2,9 +2,9 @@
 
 # Daftar
 
-Daftar is a desktop app for notes and simple databases. Everything you write stays in a folder you choose on your own computer, and you don't need an account.
+Daftar is a desktop app for notes and simple databases. Everything you write stays in folders you choose on your own computer, and you don't need an account.
 
-> **This is an early version.** Keep a backup of your notebook folder.
+> **This is an early version.** Keep a backup of your project folders.
 
 ## Download
 
@@ -54,11 +54,17 @@ So I made Daftar with pages, databases and a few formulas.
 
 ## What it does
 
+**Projects**
+- Keep separate sets of notes, for example for work and home. Each project has its own pages, search, favourites and trash.
+- Switch at the bottom of the sidebar, or with `Ctrl+1` to `Ctrl+9`. `Cmd+P` lists all projects and `Shift+Cmd+N` makes a new one (`Ctrl+P` and `Ctrl+Shift+N` on Windows and Linux).
+- Each project has its own colours, which you set under Settings > Edit project theme. Light or dark is one setting for the whole app.
+
 **Pages**
+- Folders for pages, databases and other folders. Drag things into place, or use **Move to…** in their menu.
 - Pages inside pages, favourites, icons and covers, and a trash you can restore from
 - Headings, lists, checklists, quotes, callouts, code, dividers, and links to pages or websites
 - Type `/` to add a block, or drag blocks to move them
-- Search across all pages with `Cmd+K`, or `Ctrl+K` on Windows and Linux
+- Search all pages of a project with `Cmd+K`, or `Ctrl+K` on Windows and Linux
 
 **Databases**
 - Table, board and calendar views, with sorting and filters
@@ -71,14 +77,17 @@ So I made Daftar with pages, databases and a few formulas.
 - Add up or count linked rows: `sum([Orders].[Amount])`, `count([Orders])`
 - Functions: `if`, `and`, `or`, `not`, `empty`, `round`, `today`, `sum`, `count`
 
-There are light and dark themes, and the fonts cover both Latin and Devanagari, so you can write in English and Hindi.
+The fonts cover both Latin and Devanagari, so you can write in English and Hindi.
 
 ## Your data
 
-- A notebook is one SQLite file, `notes.db`, in the folder you pick.
-- To back it up or move it, quit Daftar and copy the folder.
-- The file is not encrypted. Anyone who can read the folder can read your notes.
-- Settings like the theme and the last folder you opened are kept separately, in your user Library on macOS, in `AppData\Local` on Windows and in `~/.local/share` on Linux.
+- A project is a folder on your computer. Everything you write in it is in one SQLite file, `notes.db`. Its name, icon and colours are in `daftar.json`, next to it.
+- Folders inside a project are part of `notes.db`. You won't see them on your disk.
+- Taking a project off the list doesn't delete its files. **Open folder…** brings it back.
+- This version saves `notes.db` in a new format, which older versions of Daftar can't open. The first time you open an older one, Daftar puts a copy of it in the same folder before changing anything.
+- To back a project up or move it, quit Daftar and copy its folder.
+- The files are not encrypted. Anyone who can read the folder can read your notes.
+- The list of projects and settings like light or dark are kept separately, in your user Library on macOS, in `AppData\Local` on Windows and in `~/.local/share` on Linux.
 
 ## Requirements
 

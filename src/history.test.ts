@@ -89,7 +89,7 @@ test("every way to write a row leaves an entry for each difference, and none wit
       const used = new Set<string>();
       const entriesOf = (pages: readonly Page[]) =>
         Effect.map(
-          Effect.forEach(pages, (page) => Effect.map(notes.history(page.id), (found) => found.map((entry) => ({ page: page.id, entry })))),
+          Effect.forEach(pages.filter((page) => page.kind === "page"), (page) => Effect.map(notes.history(page.id), (found) => found.map((entry) => ({ page: page.id, entry })))),
           (all) => new Map(all.flat().map((each) => [each.entry.id, each])),
         );
       /** Runs one operation and holds what changed on screen against the entries it added. Returns how many there were. */
@@ -175,6 +175,19 @@ test("every way to write a row leaves an entry for each difference, and none wit
       const page = uuid();
       yield* step("create", page, null);
       expect(yield* step("move", page, job, null)).toBe(0);
+      const [folder, outer, inside] = [uuid(), uuid(), uuid()];
+      expect(yield* step("createFolder", folder, null)).toBe(0);
+      expect(yield* step("createFolder", outer, null)).toBe(0);
+      expect(yield* step("update", folder, { title: "A folder" })).toBe(0);
+      // With a database in it, whose row has a history.
+      const row = rowsOf(yield* notes.createDatabase(inside, folder), inside)[0]!.id;
+      expect(yield* step("update", row, { title: "In a folder" })).toBe(1);
+      expect(yield* step("move", folder, outer, null)).toBe(0);
+      expect(yield* step("trash", folder)).toBe(0);
+      expect(yield* step("restore", folder)).toBe(0);
+      expect(brief(yield* notes.history(row))).toEqual([["title", "", "In a folder", true]]);
+      expect(yield* refusal(notes.history(folder))).toContain("this is a folder, which has no history");
+      expect(yield* refusal(notes.restoreChange(folder, 1))).toContain("this is a folder, which has no history");
       expect(yield* step("update", page, { title: "Not a row" })).toBe(0);
       expect(yield* step("save", page, "Still not a row", note("x"))).toBe(0);
       expect(yield* step("update", customers, { title: "People" })).toBe(0);
@@ -450,7 +463,9 @@ test("a row that left its database records nothing more, and its links cannot be
       yield* notes.setLink(job, "customer", ravi, true);
       yield* notes.trash(ravi);
       yield* notes.trash(customers);
-      const pages = yield* notes.restore(ravi); // Its database is in the trash, so it becomes a page at the top.
+      expect(yield* refusal(notes.restore(ravi))).toContain("restore its database Untitled first");
+      yield* notes.remove(customers);
+      const pages = yield* notes.restore(ravi); // Its database is gone forever, so it becomes a page at the top.
       expect(pageById(pages, ravi)).toMatchObject({ parent: null, props: expect.any(String) });
       const [link] = yield* notes.history(job);
       expect(link).toMatchObject({ kind: "link", now: "Ravi", restorable: false });

@@ -7,7 +7,7 @@ import { offersOf } from "./offers.ts";
 const tab = { filter: {}, sort: null, by: null };
 let tick = 0;
 const database = (id: string, title: string, columns: Column[], more: Partial<Page> = {}): Page => ({
-  id, title, parent: null, position: ++tick, icon: "doc", cover: null, favorite: false, createdAt: tick, updatedAt: tick, deletedAt: null,
+  id, title, parent: null, position: ++tick, icon: "doc", cover: null, favorite: false, createdAt: tick, updatedAt: tick, deletedAt: null, kind: "page",
   schema: writeSchema({ columns: [{ id: `${id}.name`, name: "Name", type: "title" }, ...columns], tabs: { table: tab, board: tab, calendar: tab } }),
   ...more,
 });

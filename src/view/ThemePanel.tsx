@@ -23,10 +23,12 @@ const MODE = { auto: { icon: "auto", label: "Auto" }, light: { icon: "sun", labe
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const turned = (h: number) => ((h % 1) + 1) % 1;
 
-/** The panel that edits the app's colours, beside the sidebar. What it changes shows at once, and is saved when it closes. */
+/** The panel that edits the open project's colours, beside the sidebar. What it changes shows at once, and is saved when it closes. */
 export function ThemePanel() {
-  const { look, accent, sidebarWidth } = useStore((state) => state.settings);
+  const { look, accent } = useStore((state) => state.theme);
+  const sidebarWidth = useStore((state) => state.settings.sidebarWidth);
   const groundDark = useStore(isSidebarDark);
+  const name = useStore((state) => state.projects.find((each) => each.folder === state.folder)?.name);
   const opener = useRef(document.activeElement as HTMLElement | null);
   // With their hue and saturation, which a grey written as a hex colour has lost.
   const [stops, setStops] = useState<Stop[]>(() => look.colours.map(hslOf));
@@ -40,7 +42,7 @@ export function ThemePanel() {
     [],
   );
 
-  const change = (next: Partial<Look>) => tryTheme({ look: { ...getState().settings.look, ...next } });
+  const change = (next: Partial<Look>) => tryTheme({ look: { ...getState().theme.look, ...next } });
   const recolour = (next: Stop[], strength = look.strength || 50) => {
     setStops(next);
     change({ colours: next.map(hexOfStop), strength });
@@ -66,11 +68,12 @@ export function ThemePanel() {
         id="theme"
         side="right"
         sideOffset={8}
-        aria-label="Edit theme"
+        aria-label={`Theme of ${name}`}
         data-theme={groundDark ? "dark" : "light"}
         style={panelTokens(accent, groundDark) as CSSProperties}
         onCloseAutoFocus={() => document.activeElement === document.body && opener.current?.focus()}
       >
+        <p className="gl cut">Theme of {name}</p>
         <Choices className="modes" label="Sidebar colors" value={look.mode} choose={(mode) => change({ mode: mode as Look["mode"] })}>
           {MODES.map((mode) => (
             <ToggleGroup.Item key={mode} value={mode} aria-label={MODE[mode].label} title={MODE[mode].label}>

@@ -20,7 +20,7 @@ const schema: DatabaseSchema = {
   tabs: { table: none, board: none, calendar: none },
 };
 const page = (id: string, more: Partial<Page>): Page => ({
-  id, title: id, parent: null, position: 0, icon: "doc", cover: null, favorite: false, createdAt: 0, updatedAt: 0, deletedAt: null, ...more,
+  id, title: id, parent: null, position: 0, icon: "doc", cover: null, favorite: false, createdAt: 0, updatedAt: 0, deletedAt: null, kind: "page", ...more,
 });
 const rowOf = (id: string, position: number, qty: number | null) => page(id, { parent: "db", position, props: writeProps(qty === null ? {} : { qty }) });
 const withRows = (...rows: Page[]) => [page("db", { schema: writeSchema(schema) }), ...rows];

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Page } from "../api.ts";
 import { ancestorsOf, insideOf } from "../pages.ts";
 import { Icon } from "./icons.tsx";
-import { deleteForever, isDatabase, restorePage, set, titleOf, useStore } from "./store.ts";
+import { deleteForever, isDatabase, isFolder, restorePage, set, titleOf, useStore } from "./store.ts";
 import { Button, IconButton } from "./ui/button.tsx";
 import { Confirm, Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog.tsx";
 
@@ -11,9 +11,11 @@ export function TrashDialog() {
   const [asking, setAsking] = useState<Page | null>(null);
   const trashed = pages.filter((page) => page.deletedAt !== null).sort((a, b) => b.deletedAt! - a.deletedAt!);
   const inside = (page: Page) => {
-    const count = insideOf(pages, page.id).length; // Ones deleted on their own have their own line here.
-    const kind = isDatabase(page) ? ["row", "rows"] : ["page", "pages"];
-    return count === 0 ? "" : `${count} ${kind[count === 1 ? 0 : 1]} inside`;
+    const all = insideOf(pages, page.id); // Ones deleted on their own have their own line here.
+    const folders = all.filter(isFolder).length;
+    const some = (count: number, kind: string) => (count === 0 ? [] : [`${count} ${kind}${count === 1 ? "" : "s"}`]);
+    const words = [...some(all.length - folders, isDatabase(page) ? "row" : "page"), ...some(folders, "folder")];
+    return words.length === 0 ? "" : `${words.join(" and ")} inside`;
   };
   return (
     <Dialog open onOpenChange={(open) => !open && set({ dialog: null })}>

@@ -6,7 +6,7 @@ import { pageById, rowsOf } from "../../pages.ts";
 import { cn } from "../cn.ts";
 import { isIme } from "../ime.ts";
 import { Icon, type IconName } from "../icons.tsx";
-import { deleteColumn, editSchema, hideSide, livePage, openPage, openRow, renamePage, titleOf, useStore } from "../store.ts";
+import { deleteColumn, editSchema, getState, hideSide, livePage, openPage, openRow, renamePage, titleOf, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
 import {
   DropdownMenu,
@@ -34,19 +34,21 @@ export const VIEWS: [View, string, "table" | "board" | "cal"][] = [
   ["calendar", "Calendar", "cal"],
 ];
 /** The tab each database shows, and what Search rows holds: for this session only, never saved. */
+// By project too: a copy has the same ids.
 const tabs = new Map<string, View>();
 const searches = new Map<string, string>();
-export const tabOf = (database: string) => tabs.get(database) ?? "table";
+const keyOf = (database: string) => `${getState().folder}\n${database}`;
+export const tabOf = (database: string) => tabs.get(keyOf(database)) ?? "table";
 /** Opens a database on one of its tabs. */
 export const openDatabase = (id: string, view: View) => {
-  tabs.set(id, view);
+  tabs.set(keyOf(id), view);
   return openPage(id);
 };
 
 /** The rows in the order the database's current tab shows them. */
 export const rowsInView = (pages: readonly Page[], database: Page, today: string) => {
   const schema = schemaOf(database);
-  return schema && schema !== "unreadable" ? shownRows(pages, database.id, schema, schema.tabs[tabOf(database.id)], today, searches.get(database.id)) : [];
+  return schema && schema !== "unreadable" ? shownRows(pages, database.id, schema, schema.tabs[tabOf(database.id)], today, searches.get(keyOf(database.id))) : [];
 };
 
 const focusTitleOf = (row: string) =>
@@ -60,14 +62,14 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   const today = useStore((state) => state.today);
   const [view, setView] = useState(() => tabOf(page.id));
   /** Null: the search field is closed. */
-  const [query, setQueryState] = useState<string | null>(() => searches.get(page.id) ?? null);
+  const [query, setQueryState] = useState<string | null>(() => searches.get(keyOf(page.id)) ?? null);
   const setQuery = (next: string | null) => {
-    if (next === null) searches.delete(page.id);
-    else searches.set(page.id, next);
+    if (next === null) searches.delete(keyOf(page.id));
+    else searches.set(keyOf(page.id), next);
     setQueryState(next);
   };
   const choose = (next: View) => {
-    tabs.set(page.id, next);
+    tabs.set(keyOf(page.id), next);
     setView(next);
     document.getElementById(`tab-${next}`)?.focus();
   };
@@ -394,6 +396,7 @@ function SortMenu({ database, schema, view }: { database: string; schema: Databa
 function DbTitle({ page }: { page: Page }) {
   const own = useRef<HTMLSpanElement>(null);
   const locked = useStore((state) => state.locked);
+  const [folder] = useState(() => getState().folder!);
   useEffect(() => {
     const here = own.current!;
     if (document.activeElement !== here && here.textContent !== page.title) here.textContent = page.title;
@@ -417,7 +420,7 @@ function DbTitle({ page }: { page: Page }) {
         // Saved once, when the title loses the focus (Enter, a click elsewhere, or leaving the page).
         onBlur={(event) => {
           const next = (event.currentTarget.textContent ?? "").replace(/\s*\n\s*/g, " ").trim();
-          if (next !== (livePage(page.id)?.title ?? next)) renamePage(page.id, next);
+          if (next !== (livePage(page.id)?.title ?? next)) renamePage(page.id, next, folder);
         }}
         onKeyDown={(event) => {
           if (isIme(event.nativeEvent) || event.key !== "Enter") return;

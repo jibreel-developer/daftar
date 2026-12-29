@@ -12,7 +12,7 @@ const recentPages = (): Hit[] => {
   const { recent, pages, open } = getState();
   const edited = [...pages].sort((a, b) => b.updatedAt - a.updatedAt).map((page) => page.id);
   return [...new Set([...recent, ...edited])]
-    .filter((id) => id !== open?.id && livePage(id))
+    .filter((id) => id !== open?.id && livePage(id)?.kind === "page")
     .slice(0, 7)
     .map((id) => ({ id, title: null, text: null }));
 };

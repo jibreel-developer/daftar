@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import type { Cell, Change, Column, Page, Settings, Workspace } from "../api.ts";
+import type { Cell, Change, Column, Page, Project, Settings, Theme, Workspace } from "../api.ts";
 import { columnOf } from "../links.ts";
 import { newSchema, readProps, readSchema, withCell, withLink, writeProps, writeSchema } from "../pages.ts";
+import { projectName } from "../project.ts";
 import { EMPTY_DOC } from "../text.ts";
 import { PLAIN } from "../theme.ts";
 import "./editor/schema.ts"; // Before the stand-in below, which the editor would take for a real window.
@@ -19,33 +20,38 @@ afterAll(() => {
 });
 
 const page = (id: string, title = id): Page => ({
-  id, title, parent: null, position: 0, icon: "doc", cover: null, favorite: false, createdAt: 0, updatedAt: 0, deletedAt: null,
+  id, title, parent: null, position: 0, icon: "doc", cover: null, favorite: false, createdAt: 0, updatedAt: 0, deletedAt: null, kind: "page",
 });
 let pages: Page[] = [];
 let log: string[] = [];
-const fail = { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveSettings: false };
+const fail = { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveTheme: false, savePage: "", switchProject: "" };
 let onDisk: Settings;
 /** What the engine answers for a row's history, and when. */
 let history: (id: string) => Promise<readonly Change[]> = async () => [];
+let themeOnDisk: Theme;
 let saves = 0;
+let projects: Project[] = [];
 let close = Promise.withResolvers<void>();
 let command = Promise.withResolvers<string>();
-const settings = { look: PLAIN, accent: "graphite", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
+const settings = { theme: "system", sidebarWidth: 260, sidebarOpen: true } as const;
+const plain = { lastPage: null, theme: { look: PLAIN, accent: "graphite" }, settings, projects: [], newProjectIn: null, notice: null } as const;
 
 const engine = {
-  load: async (): Promise<Workspace> => ({ folder: "/notes", pages, settings, notice: null }),
+  load: async (): Promise<Workspace> => ({ folder: "/notes", pages, ...plain }),
   openPage: async ({ id }: { id: string }) => {
     if (fail.openPage === id) throw new Error("cannot read it");
     return id === "odd" ? "{}" : EMPTY_DOC;
   },
-  updatePage: async ({ id, title }: { id: string; title: string }) => {
+  updatePage: async ({ folder, id, title }: { folder: string; id: string; title: string }) => {
     await Bun.sleep(5);
+    if (folder !== store.getState().folder) throw new Error(`${folder} is not open`);
     if (fail.updatePage) throw new Error("disk full");
     log.push(`renamed ${id} ${title}`);
     return (pages = pages.map((each) => (each.id === id ? { ...each, title } : each)));
   },
   trashPage: async ({ id }: { id: string }) => (pages = pages.map((each) => (each.id === id ? { ...each, deletedAt: 1 } : each))),
   restorePage: async ({ id }: { id: string }) => (pages = pages.map((each) => (each.id === id ? { ...each, deletedAt: null } : each))),
+  movePage: async ({ id, parent }: { id: string; parent: string | null }) => (pages = pages.map((each) => (each.id === id ? { ...each, parent } : each))),
   setSchema: async ({ id, schema }: { id: string; schema: object }) => {
     if (fail.setSchema) throw new Error(fail.setSchema);
     return (pages = pages.map((each) => (each.id === id ? { ...each, schema: writeSchema(schema as never) } : each)));
@@ -64,11 +70,6 @@ const engine = {
     log.push(`link ${folder} ${row} ${other} ${on ? "on" : "off"}`);
     return (pages = pages.map((each) => (each.id === row ? { ...each, props: writeProps(next) } : each)));
   },
-  savePage: async ({ id, title }: { id: string; title: string }) => {
-    log.push(`saved ${id} ${title}`);
-    pages = pages.map((each) => (each.id === id ? { ...each, title } : each));
-    return 1;
-  },
   history: async ({ id }: { id: string }) => history(id),
   /** Puts back the title "before". */
   restoreChange: async ({ folder, id, change }: { folder: string; id: string; change: number }) => {
@@ -81,12 +82,32 @@ const engine = {
   chooseFolder: async ({ unsaved }: { unsaved: string | null }): Promise<Workspace> => {
     log.push(`choose ${unsaved}`);
     await Bun.sleep(20);
-    return { folder: "/copy", pages, settings, notice: null };
+    return { folder: "/copy", pages, ...plain };
   },
+  switchProject: async ({ folder, unsaved }: { folder: string; unsaved: string | null }): Promise<Workspace> => {
+    log.push(`switch ${folder} ${unsaved}`);
+    await Bun.sleep(10);
+    if (fail.switchProject) throw new Error(fail.switchProject);
+    return { ...plain, folder, pages, lastPage: "b" };
+  },
+  savePage: async ({ folder, id, title }: { folder: string; id: string; title: string }) => {
+    await Bun.sleep(5);
+    if (fail.savePage) throw new Error(fail.savePage);
+    log.push(`saved ${folder} ${id} ${title}`);
+    pages = pages.map((each) => (each.id === id ? { ...each, title } : each));
+    return 1;
+  },
+  listProjects: async () => projects,
   saveSettings: async (next: Settings) => {
     await Bun.sleep(5);
-    if (fail.saveSettings) throw new Error("disk full");
     onDisk = next;
+  },
+  saveLastPage: async () => {},
+  saveTheme: async ({ folder, theme }: { folder: string; theme: Theme }) => {
+    await Bun.sleep(5);
+    if (fail.saveTheme) throw new Error("disk full");
+    log.push(`theme ${folder}`);
+    themeOnDisk = theme;
     saves++;
   },
   closeRequested: () => close.promise,
@@ -116,13 +137,13 @@ beforeEach(async () => {
   pages = [page("a"), page("b"), page("odd")];
   log = [];
   history = async () => [];
-  Object.assign(fail, { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveSettings: false });
+  Object.assign(fail, { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveTheme: false, savePage: "", switchProject: "" });
   if (!started) {
     started = true;
     store.start();
     await until(() => store.getState().open?.id === "a");
   }
-  store.set({ folder: "/notes", pages, toast: null, dialog: null });
+  store.set({ folder: "/notes", pages, toast: null, dialog: null, open: null, notice: null });
   await store.openPage("a");
 });
 const titleIn = (id: string) => store.getState().pages.find((each) => each.id === id)?.title;
@@ -335,7 +356,7 @@ test("what was asked for in one notebook does not happen in the next, whose copi
   await Promise.all([switched, ...asked]);
   expect([store.getState().folder, await database]).toEqual(["/copy", null]);
   expect(pages.find((each) => each.id === "b")).toEqual(page("b"));
-  expect(store.getState().toast).toBeNull();
+  expect(store.getState().toast).toMatchObject({ text: "Your last change was not made, as another project was opened first." });
   await store.trashPage("b"); // Asked for here, it does.
   expect(pages.find((each) => each.id === "b")!.deletedAt).toBe(1);
 });
@@ -441,7 +462,7 @@ test("a link that cannot be saved is told when closing and when changing the not
   void store.setLink("j1", main, "asha", true);
   const switched = store.changeFolder();
   await until(() => log.length === 1);
-  expect(store.getState().locked).toBe(true);
+  expect(store.getState().locked).toBe("all");
   await store.setLink("j1", main, "bilal", true);
   expect(props()).toBe(writeProps({}));
   await switched;
@@ -490,41 +511,197 @@ test("hiding the other side of a link says where to show it again, and Undo give
   expect(store.getState().toast).toBeNull();
 });
 
-test("a theme is saved once when its panel closes, with any other setting, or on quitting, which hears when that fails", async () => {
-  await store.changeSettings({ lastPage: "a" });
+test("a theme is saved once when its panel closes, before another notebook opens, or on quitting, which hears when that fails", async () => {
   const tried = (strength: number) => store.tryTheme({ look: { ...PLAIN, strength } });
   saves = 0;
   for (const strength of [10, 20, 30]) tried(strength);
-  await Bun.sleep(10);
-  expect(saves).toBe(0); // Not at every move.
-  await store.keepTheme();
-  await store.keepTheme();
-  expect([saves, onDisk.look.strength]).toEqual([1, 30]);
-
-  tried(40);
   await store.changeSettings({ sidebarWidth: 300 });
+  expect([saves, onDisk.sidebarWidth]).toEqual([0, 300]); // Not at every move, nor with the settings of the whole app.
   await store.keepTheme();
-  expect([saves, onDisk.look.strength, onDisk.sidebarWidth]).toEqual([2, 40, 300]);
+  await store.keepTheme();
+  expect([saves, themeOnDisk.look.strength]).toEqual([1, 30]);
 
   tried(50);
-  const saving = store.changeSettings({ sidebarWidth: 310 });
+  const saving = store.keepTheme();
   tried(60); // While the one before is being saved.
   await saving;
   await store.keepTheme();
-  expect(onDisk.look.strength).toBe(60);
+  expect(themeOnDisk.look.strength).toBe(60);
+
+  log = [];
+  tried(65);
+  await store.changeFolder();
+  expect(log).toEqual(["theme /notes", "choose null"]); // In its own notebook, and not taken along.
+  await store.keepTheme();
+  expect([store.getState().theme.look.strength, log.length]).toEqual([0, 2]);
 
   log = [];
   tried(70);
-  fail.saveSettings = true;
+  fail.saveTheme = true;
   close.resolve();
   await until(() => log.length === 2);
   expect(log).toEqual(["seen", "flushed disk full"]);
   await Bun.sleep(20);
-  fail.saveSettings = false;
+  fail.saveTheme = false;
   log = [];
   close.resolve(); // The user kept editing, and quits again.
-  await until(() => log.length === 2);
-  expect([log, onDisk.look.strength]).toEqual([["seen", "flushed null"], 70]);
+  await until(() => log.length === 3);
+  expect([log, themeOnDisk.look.strength]).toEqual([["seen", "theme /copy", "flushed null"], 70]);
+});
+
+/** Types a title in the open page, whose editor is this one. */
+const typeTitle = (title: string) => {
+  store.setEditor({ read: () => ({ type: "doc" }), lock: async () => {}, unlock() {}, focus() {}, undo() {}, redo() {} });
+  store.setOpenTitle(title);
+};
+
+test("switching saves the text, a rename and the theme in the old project first, and opens the last page of the new one", async () => {
+  typeTitle("typed");
+  store.setRenameEnd(() => (store.setRenameEnd(null), store.renamePage("b", "renamed")));
+  store.tryTheme({ accent: "blue" });
+  await store.goToProject("/two");
+  expect(log).toEqual(["renamed b renamed", "saved /notes a typed", "theme /notes", "switch /two null"]);
+  expect(store.getState()).toMatchObject({ folder: "/two", open: { id: "b" }, locked: false, notice: null, theme: { accent: "graphite" } });
+  await Bun.sleep(600); // No save of the old page comes after it.
+  expect(log.length).toBe(4);
+});
+
+test("a switch that fails leaves the project open with its text, and the engine hears what could not be saved", async () => {
+  typeTitle("typed");
+  fail.savePage = "disk full";
+  fail.switchProject = "Project not found";
+  await store.goToProject("/two");
+  expect(log).toEqual(["switch /two disk full"]);
+  expect(store.getState()).toMatchObject({ folder: "/notes", open: { id: "a", title: "typed" }, locked: false, notice: "Project not found", status: { error: "disk full" } });
+  fail.savePage = "";
+  await store.retrySave();
+  expect(log.at(-1)).toBe("saved /notes a typed");
+});
+
+test("a rename or a cell from a field that ends after the switch never lands in the next project, and is told", async () => {
+  // The pages of the next project have the same ids, as in a copy.
+  const switched = store.goToProject("/two");
+  await until(() => log.length === 1);
+  expect(store.getState().locked).toBe("all");
+  store.renamePage("b", "during"); // Its turn comes after the switch.
+  await switched;
+  await until(() => store.getState().toast !== null);
+  expect(store.getState().toast!.text).toBe("The new name during was not saved. /notes is not open");
+
+  store.set({ toast: null });
+  store.renamePage("a", "after", "/notes"); // From a field of the old project.
+  expect(store.livePage("a")!.title).toBe("a");
+  await until(() => store.getState().toast !== null);
+  expect(store.getState().toast!.text).toBe("The new name after was not saved. /notes is not open");
+  expect([pages.map((each) => each.title), store.getState().renaming]).toEqual([["a", "b", "odd"], "saved"]);
+
+  log = [];
+  await store.setCell("b", "n", 1, "/notes");
+  expect(log).toEqual(["cell /notes n"]); // Which the engine refuses, see above.
+  expect(store.livePage("b")!.props ?? null).toBeNull(); // Nor does what the old project answers show here.
+});
+
+test("a rename the user gave up on when asked is not tried again in the next project", async () => {
+  fail.updatePage = true;
+  store.renamePage("b", "given up");
+  await store.goToProject("/two");
+  expect(log).toEqual(["switch /two disk full"]);
+  fail.updatePage = false;
+  await Bun.sleep(1100); // Longer than the pause between tries.
+  expect(log.length).toBe(1);
+});
+
+test("what a field saves when a project is asked for is saved in the old one, before the switch", async () => {
+  leaving(() => void store.renamePage("b", "typed"));
+  await store.goToProject("/two");
+  expect(log).toEqual(["renamed b typed", "switch /two null"]);
+});
+
+test("nothing can be typed during a switch, and again when it fails; the open project calls back one on its way", async () => {
+  fail.switchProject = "Project not found";
+  const failed = store.goToProject("/two");
+  await until(() => log.length === 1);
+  expect(store.getState().locked).toBe("all");
+  await failed;
+  expect(store.getState()).toMatchObject({ folder: "/notes", locked: false });
+  fail.switchProject = "";
+  log = [];
+  await Promise.all([store.goToProject("/two"), store.goToProject("/notes")]);
+  expect([store.getState().folder, store.getState().locked, log]).toEqual(["/notes", false, []]);
+  const away = store.goToProject("/two");
+  await until(() => log.length === 1); // Too late to stop, so it comes back.
+  await Promise.all([away, store.goToProject("/notes")]);
+  expect(store.getState().folder).toBe("/notes");
+});
+
+test("the colours are saved also when the text cannot be, and the engine hears of the text", async () => {
+  typeTitle("typed");
+  store.tryTheme({ accent: "blue" });
+  fail.savePage = "no room";
+  await store.goToProject("/two");
+  expect(log).toEqual(["theme /notes", "switch /two no room"]);
+
+  typeTitle("typed");
+  log = [];
+  store.tryTheme({ accent: "blue" });
+  close.resolve();
+  await until(() => log.length === 3);
+  expect(log).toEqual(["seen", "theme /two", "flushed no room"]);
+  fail.savePage = "";
+  await store.retrySave();
+});
+
+test("a page moved into closed folders shows there, and the lists open from the menu with no project open", async () => {
+  const folder = (id: string, parent: string | null): Page => ({ ...page(id), parent, kind: "folder" });
+  pages = [page("a"), page("b"), folder("outer", null), folder("inner", "outer")];
+  store.set({ pages, expanded: new Set() });
+  await store.movePage("b", "inner", null);
+  expect([...store.getState().expanded].sort()).toEqual(["inner", "outer"]);
+
+  store.set({ folder: null });
+  store.runCommand("new-project");
+  expect(store.getState().dialog).toBe("new-project");
+  store.runCommand("all-projects");
+  expect(store.getState().dialog).toBe("projects");
+  store.runCommand("search");
+  expect(store.getState().dialog).toBe("projects");
+});
+
+test("of several projects asked for quickly the last one is open in the end, also when that is the first again", async () => {
+  await Promise.all(["/two", "/three", "/four"].map((folder) => store.goToProject(folder)));
+  expect([store.getState().folder, log]).toEqual(["/four", ["switch /four null"]]);
+  log = [];
+  const away = store.goToProject("/two");
+  await until(() => log.length === 1); // On its way.
+  await Promise.all([away, store.goToProject("/three"), store.goToProject("/four")]);
+  expect([store.getState().folder, log]).toEqual(["/four", ["switch /two null", "switch /four null"]]);
+  await Promise.all([store.goToProject("/two"), store.goToProject("/four")]);
+  expect(store.getState()).toMatchObject({ folder: "/four", locked: false });
+});
+
+test("a page that cannot be read does not keep its project from opening", async () => {
+  fail.openPage = "b";
+  await store.goToProject("/two");
+  expect(store.getState()).toMatchObject({ folder: "/two", open: null, locked: false, notice: "cannot read it" });
+});
+
+test("a folder never opens as a page: the first page in it does, at any depth, or none", async () => {
+  const folder = (id: string, parent: string | null = null): Page => ({ ...page(id), parent, position: -1, kind: "folder" });
+  pages = [folder("top"), folder("empty", "top"), { ...folder("full", "top"), position: 0 }, { ...page("deep"), parent: "full" }, page("last")];
+  await store.goToProject("/two"); // Its last page is gone.
+  expect(store.getState().open!.id).toBe("deep");
+  expect([...store.getState().expanded].sort()).toEqual(["full", "top"]);
+
+  await store.trashPage("deep"); // Nothing else in its folder.
+  expect(store.getState().open!.id).toBe("last");
+  await store.trashPage("last");
+  expect(store.getState()).toMatchObject({ open: null, locked: false });
+  await store.trashPage("top");
+  await store.restorePage("top");
+  expect(store.getState()).toMatchObject({ open: null, toast: null });
+  pages = pages.map((each) => ({ ...each, deletedAt: null }));
+  await store.restorePage("top");
+  expect(store.getState().open!.id).toBe("deep");
 });
 
 test("History stays on from row to row and in a full page, and ends when no row is open", async () => {
@@ -585,13 +762,13 @@ test("a restored title shows in the open row at once, is not an edit, and later 
   const pressed = store.restoreChange(titleChange(1)); // The typed title is saved first, so it is in the history.
   expect(await store.restoreChange(titleChange(1))).toBe(false); // Pressed twice.
   expect(await pressed).toBe(true);
-  expect(log).toEqual(["saved j1 typed", "restored /notes j1 1"]);
+  expect(log).toEqual(["saved /notes j1 typed", "restored /notes j1 1"]);
   expect([store.getState().open!.title, titleIn("j1"), store.getState().status]).toEqual(["before", "before", "saved"]);
   await store.setCell("j1", "n", 1); // Any list that comes by keeps it.
   expect(titleIn("j1")).toBe("before");
   store.bodyEdited();
   await store.retrySave();
-  expect(log.at(-1)).toBe("saved j1 before");
+  expect(log.at(-1)).toBe("saved /notes j1 before");
 
   // One typed while the engine answers is newer.
   const again = store.restoreChange(titleChange(2));
@@ -690,4 +867,69 @@ test("a history that answers after another row was opened, or after a newer answ
   expect(store.getState().history).toEqual({ id: "j1", changes: null, problem: "disk error" }); // But not for another row.
   await store.changeFolder();
   expect(store.getState().history).toBeNull();
+});
+
+test("a history that answers after another project was opened never shows there, nor after coming back", async () => {
+  await withLinks(); // The next project has the same ids, as in a copy.
+  await store.openRow("j1");
+  const late = Promise.withResolvers<readonly Change[]>();
+  history = () => late.promise;
+  store.set({ rowView: "history" });
+  const asked = store.loadHistory();
+  await store.goToProject("/two");
+  expect(store.getState()).toMatchObject({ folder: "/two", rowView: "details", history: null });
+  await store.openRow("j1");
+  await store.goToProject("/notes");
+  await store.openRow("j1");
+  late.resolve([titleChange(1)]);
+  await asked;
+  expect(store.getState().history).toBeNull();
+});
+
+test("a change is restored only in the project it was asked for in, and none while the project changes", async () => {
+  await withLinks();
+  await store.openRow("j1");
+  const switched = store.goToProject("/two");
+  const early = store.restoreChange(titleChange(1)); // Pressed before the switch began to save.
+  await until(() => store.getState().locked === "all");
+  store.set({ restoring: false }); // So that only the lock holds it.
+  expect(await store.restoreChange(titleChange(2))).toBe(false);
+  await switched;
+  expect(await early).toBe(false);
+  expect(store.getState()).toMatchObject({ folder: "/two", restoring: false });
+  expect(store.getState().toast!.text).toBe("Your last change was not made, as another project was opened first.");
+  expect(log.filter((each) => each.startsWith("restored"))).toEqual([]);
+  await store.openRow("j1");
+  expect(await store.restoreChange(titleChange(3))).toBe(true);
+  expect(log.at(-1)).toBe("restored /two j1 3");
+});
+
+test("a project that cannot be opened is looked at again, and the rest of the list stays as it is here", async () => {
+  const at = (folder: string, found: boolean, name = folder): Project => ({ folder, name, icon: "book", found });
+  store.set({ projects: [at("/notes", true, "newer"), at("/gone", true)] });
+  projects = [at("/notes", true, "older"), at("/gone", false), at("/removed", true)];
+  fail.switchProject = "Project not found";
+  await store.goToProject("/gone");
+  await until(() => !store.getState().projects[1]!.found);
+  expect(store.getState().projects).toEqual([at("/notes", true, "newer"), at("/gone", false)]);
+});
+
+test("projects whose names look the same say where they are, and signs a script needs are kept", async () => {
+  const { hasTwin } = await import("./Projects.tsx");
+  const twins = (one: string, two: string) => {
+    const both = [one, two].map((name, i): Project => ({ folder: `/${i}`, name, icon: "book", found: true }));
+    return hasTwin(both, both[0]!);
+  };
+  for (const [one, two] of [["Work", "Work"], ["Work", "Wo\u200brk"], ["Work", "Work\u2060"], ["Work", "W\u00adork"], ["Work", "\ufeffWork"], ["Caf\u00e9", "Cafe\u0301"], ["a b", "a\u00a0b"], ["क्‍ष", "क्ष"]] as const)
+    expect([one, two, twins(one, two)]).toEqual([one, two, true]);
+  for (const [one, two] of [["Work", "Works"], ["काम", "कम"], ["😀", "😁"]] as const) expect(twins(one, two)).toBe(false);
+  expect(projectName("क्‍ष 👩‍🌾")).toBe("क्‍ष 👩‍🌾");
+});
+
+test("the places to move to are found also in a tree of thousands of levels", async () => {
+  const { inOrder } = await import("./MoveDialog.tsx");
+  const tree = Array.from({ length: 20_000 }, (_, i) => ({ ...page(`${i}`), parent: i === 0 ? null : `${i - 1}` }));
+  tree.push({ ...page("last"), position: 1 }, { ...page("first"), parent: "0", position: -1 });
+  const order = inOrder(tree).map((each) => each.id);
+  expect([order.length, ...order.slice(0, 3), order.at(-1)]).toEqual([20_002, "0", "first", "1", "last"]);
 });

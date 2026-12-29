@@ -1,19 +1,23 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { Page } from "../api.ts";
-import { ancestorsOf, childrenOf, isAlive, pageById } from "../pages.ts";
+import { childrenOf, FOLDER_ICONS, isAlive, pageById } from "../pages.ts";
 import { SIDEBAR } from "../sidebar.ts";
 import { cn } from "./cn.ts";
 import { Icon } from "./icons.tsx";
-import { isMac, shown } from "./keys.ts";
+import { shown } from "./keys.ts";
+import { canGoInside } from "./MoveDialog.tsx";
+import { Switcher } from "./Projects.tsx";
 import {
-  changeFolder,
   changePage,
   changeSettings,
   databaseOf,
+  getState,
   isDatabase,
+  isFolder,
   livePage,
   movePage,
   newDatabase,
+  newFolder,
   newPage,
   openPage,
   renamePage,
@@ -45,14 +49,16 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  IconSubmenu,
 } from "./ui/menu.tsx";
 
 const NO_DRAG = "electrobun-webkit-app-region-no-drag";
 
 export function Sidebar() {
   const { theme, sidebarWidth } = useStore((state) => state.settings);
-  const folder = useStore((state) => state.folder)!;
-  const name = folder.split(isMac ? "/" : /[\\/]/).at(-1);
+  const folder = useStore((state) => state.folder);
+  const from = useRef(folder);
+  const leaving = useStore((state) => state.locked === "all"); // Another project can still be chosen below.
   const [width, setWidth] = useState(sidebarWidth);
   const wantsTheme = useRef(false);
   // Only once the menu is gone and has given the focus back: the panel would take that for a click elsewhere and close.
@@ -60,7 +66,7 @@ export function Sidebar() {
     if (wantsTheme.current) setTimeout(() => set({ dialog: "theme" }));
     wantsTheme.current = false;
   };
-  const editTheme = { icon: "palette", onSelect: () => void (wantsTheme.current = true), children: "Edit theme…" } as const;
+  const editTheme = { icon: "palette", onSelect: () => void (wantsTheme.current = true), children: "Edit project theme…" } as const;
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -77,7 +83,7 @@ export function Sidebar() {
           <div className="strip electrobun-webkit-app-region-drag">
             <IconButton icon="side" label="Hide sidebar" title={`Hide sidebar (${shown("⌘\\")})`} className={NO_DRAG} onClick={() => toggleSidebar(false)} />
           </div>
-          <div className="sec">
+          <div className="sec" inert={leaving}>
             <NewMenu>
               <button type="button" className="sb" title={`New page (${shown("⌘N")})`}>
                 <Icon name="compose" />
@@ -90,33 +96,34 @@ export function Sidebar() {
               <kbd>{shown("⌘K")}</kbd>
             </button>
           </div>
-          <Tree />
-          <div className="foot">
+          <div className="tree" inert={leaving}>
+            <Tree key={folder} from={from} />
+          </div>
+          <div className="sec" inert={leaving}>
+            <button type="button" className="sb" onClick={() => set({ dialog: "trash" })}>
+              <Icon name="trash" />
+              <span>Trash</span>
+            </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <IconButton icon="gear" label="Settings" title={`Settings of ${name}`} />
+                <button type="button" className="sb">
+                  <Icon name="gear" />
+                  <span>Settings</span>
+                </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" aria-label="Settings" onCloseAutoFocus={openTheme}>
-                <DropdownMenuLabel>Notebook</DropdownMenuLabel>
-                <DropdownMenuItem icon="folder" title={folder} onSelect={() => changeFolder()}>
-                  Change folder… <span className="text-muted">{name}</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuLabel>Theme</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={theme} onValueChange={(next) => changeSettings({ theme: next as typeof theme })}>
                   <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem {...editTheme} />
               </DropdownMenuContent>
             </DropdownMenu>
-            <IconButton icon="trash" label="Trash" onClick={() => set({ dialog: "trash" })} />
-            <span className="sp" />
-            <NewMenu side="top">
-              <IconButton icon="plus" label="Add a page or database" />
-            </NewMenu>
           </div>
+          <Switcher width={width} />
           <Grip width={width} setWidth={setWidth} />
         </aside>
       </ContextMenuTrigger>
@@ -127,16 +134,26 @@ export function Sidebar() {
   );
 }
 
-function NewMenu({ side, children }: { side?: "top"; children: ReactNode }) {
+function NewMenu({ children }: { children: ReactNode }) {
+  const naming = useRef(false); // The closing menu must not take the focus from the new folder's name.
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent side={side} aria-label="New page">
+      <DropdownMenuContent
+        aria-label="New page"
+        onCloseAutoFocus={(event) => {
+          if (naming.current) event.preventDefault();
+          naming.current = false;
+        }}
+      >
         <DropdownMenuItem icon="doc" onSelect={() => newPage()}>
           New page
         </DropdownMenuItem>
         <DropdownMenuItem icon="table" onSelect={() => newDatabase()}>
           New database
+        </DropdownMenuItem>
+        <DropdownMenuItem icon="folder" onSelect={() => ((naming.current = true), newFolder())}>
+          New folder
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -186,17 +203,28 @@ function Grip({ width, setWidth }: { width: number; setWidth: (width: number) =>
 /** Where a dragged page would land: a line above or below a row, or the row itself. `end` is last at the top level. */
 type Drop = { id: string; where: "above" | "inside" | "below"; end?: boolean };
 
-function Tree() {
+/** `from` is the project whose pages it showed last. */
+function Tree({ from }: { from: React.RefObject<string | null> }) {
   const pages = useStore((state) => state.pages);
   const expanded = useStore((state) => state.expanded);
   const folded = useStore((state) => state.folded);
   const openId = useStore((state) => state.open?.id);
   const hereId = useStore((state) => databaseOf(livePage(state.open?.id ?? null))?.id); // A row is open: its database stands for it here.
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const naming = useStore((state) => state.naming);
+  const folder = useStore((state) => state.folder);
+  const projects = useStore((state) => state.projects);
   const [dragged, setDragged] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [focusRow, setFocusRow] = useState<string | null>(null);
   const nav = useRef<HTMLElement>(null);
+
+  // It comes in from the side where its project stands in the list. Not when the sidebar itself is shown again.
+  useLayoutEffect(() => {
+    const [was, now] = [from.current, folder].map((at) => projects.findIndex((each) => each.folder === at)) as [number, number];
+    from.current = folder;
+    if (was < 0 || now < 0 || was === now || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    nav.current!.animate({ translate: [now > was ? "100%" : "-100%", "0"] }, { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+  }, []);
 
   const favorites = pages.filter((page) => page.favorite && isAlive(pages, page));
   const top = childrenOf(pages, null);
@@ -213,50 +241,58 @@ function Tree() {
     if (!key || event.target instanceof HTMLInputElement) return;
     const at = keys.indexOf(key);
     const page = pageById(pages, key.slice(key.indexOf(":") + 1))!;
-    const isOpen = key.startsWith("tree:") && expanded.has(page.id) && childrenOf(pages, page.id).length > 0;
+    const holds = key.startsWith("tree:") && (isFolder(page) || childrenOf(pages, page.id).length > 0);
+    const isOpen = holds && expanded.has(page.id);
     const go = (to: string | undefined) => rowOf(to) && (rowOf(to) as HTMLElement).focus();
     if (event.key === "ArrowDown") go(keys[at + 1]);
     else if (event.key === "ArrowUp") go(keys[at - 1]);
-    else if (event.key === "ArrowRight" && key.startsWith("tree:") && childrenOf(pages, page.id).length > 0)
-      isOpen ? go(keys[at + 1]) : toggleExpanded(page.id, true);
+    else if (event.key === "ArrowRight" && holds) {
+      if (!isOpen) toggleExpanded(page.id, true);
+      else if (childrenOf(pages, page.id).length > 0) go(keys[at + 1]);
+    }
     else if (event.key === "ArrowLeft" && isOpen) toggleExpanded(page.id, false);
     else if (event.key === "ArrowLeft" && key.startsWith("tree:")) go(`tree:${page.parent}`);
     else return;
     event.preventDefault();
   };
 
-  const canHold = (target: Page) =>
-    dragged !== null && target.id !== dragged && !ancestorsOf(pages, target).some((each) => each.id === dragged);
+  /** Where the dragged page goes: inside what, and in front of what. */
+  const placeOf = ({ id, where, end }: Drop): [parent: string | null, before: string | null] => {
+    const page = pageById(pages, id)!;
+    if (end) return [null, null];
+    if (where === "inside") return [page.id, null];
+    if (where === "above") return [page.parent, page.id];
+    const inside = childrenOf(pages, page.id).filter((each) => each.id !== dragged);
+    if (inside.length > 0 && expanded.has(page.id)) return [page.id, inside[0]!.id];
+    const beside = childrenOf(pages, page.parent).filter((each) => each.id !== dragged);
+    return [page.parent, beside[beside.indexOf(page) + 1]?.id ?? null];
+  };
   const dragOver = (event: React.DragEvent) => {
     if (!dragged) return;
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row^=tree]");
     // The empty space below the tree is the end of it. Headings and favorites are no place to drop.
     const end = !row && event.clientY > nav.current!.lastElementChild!.getBoundingClientRect().bottom;
-    const page = row ? pages.find((each) => `tree:${each.id}` === row.dataset.row) : end ? top.at(-1) : undefined;
-    if (!page || !canHold(page)) return setDrop(null);
-    event.preventDefault();
+    const hole = (event.target as HTMLElement).closest<HTMLElement>("[data-in]"); // The line in an open, empty folder.
+    const page = row ? pageById(pages, row.dataset.row!.slice("tree:".length)) : hole ? pageById(pages, hole.dataset.in!) : end ? top.at(-1) : undefined;
+    const moving = pageById(pages, dragged);
+    if (!page || !moving || page.id === dragged) return setDrop(null);
     const box = row?.getBoundingClientRect();
     const part = box ? (event.clientY - box.top) / box.height : 1;
-    // Only rows go inside a database, so its middle is above or below.
-    const where = part < (isDatabase(page) ? 0.5 : 0.28) ? "above" : part > (isDatabase(page) ? 0.5 : 0.72) ? "below" : "inside";
+    // What it cannot go inside has no middle: that is above or below.
+    const edge = canGoInside(pages, moving, page) ? 0.28 : 0.5;
+    const where = hole ? "inside" : part < edge ? "above" : part >= 1 - edge ? "below" : "inside";
     // At the end, the line goes under the last row shown, which may be inside the last page.
     const id = end ? visible(pages, expanded).at(-1)!.id : page.id;
+    const parent = placeOf({ id, where, end })[0];
+    if (!canGoInside(pages, moving, parent === null ? null : pageById(pages, parent)!)) return setDrop(null);
+    event.preventDefault();
     if (drop?.id !== id || drop.where !== where || drop.end !== end) setDrop({ id, where, end });
   };
   const dropPage = (event: React.DragEvent) => {
-    const page = drop && pageById(pages, drop.id);
     stopDrag(); // The moved row is drawn anew, so its own dragend may never come.
-    if (!dragged || !page) return;
+    if (!dragged || !drop || !pageById(pages, drop.id)) return;
     event.preventDefault();
-    if (drop.end) return void movePage(dragged, null, null);
-    const inside = childrenOf(pages, page.id).filter((each) => each.id !== dragged);
-    if (drop.where === "inside") void movePage(dragged, page.id, null);
-    else if (drop.where === "above") void movePage(dragged, page.parent, page.id);
-    else if (inside.length > 0 && expanded.has(page.id)) void movePage(dragged, page.id, inside[0]!.id);
-    else {
-      const beside = childrenOf(pages, page.parent).filter((each) => each.id !== dragged);
-      void movePage(dragged, page.parent, beside[beside.indexOf(page) + 1]?.id ?? null);
-    }
+    void movePage(dragged, ...placeOf(drop));
   };
   const stopDrag = () => {
     setDragged(null);
@@ -273,9 +309,9 @@ function Tree() {
         depth={depth}
         current={page.id === openId ? "page" : page.id === hereId ? "true" : undefined}
         tabStop={key === tabStop}
-        isRenaming={renaming === key}
+        isRenaming={naming === key}
         rename={(on) => {
-          setRenaming(on ? key : null);
+          set({ naming: on ? key : null });
           if (!on) setTimeout(() => rowOf(key) && document.activeElement === document.body && (rowOf(key) as HTMLElement).focus());
         }}
         drag={
@@ -299,7 +335,14 @@ function Tree() {
       {childrenOf(pages, parent).map((page) => (
         <li key={page.id}>
           {row(page, depth, "tree")}
-          {expanded.has(page.id) && childrenOf(pages, page.id).length > 0 && branch(page.id, depth + 1)}
+          {expanded.has(page.id) &&
+            (childrenOf(pages, page.id).length > 0
+              ? branch(page.id, depth + 1)
+              : isFolder(page) && (
+                  <p className="none" data-in={page.id} style={{ "--d": depth + 1 } as React.CSSProperties}>
+                    Empty
+                  </p>
+                ))}
         </li>
       ))}
     </ul>
@@ -324,6 +367,7 @@ function Tree() {
       aria-label="Pages"
       onKeyDown={walk}
       onFocus={(event) => setFocusRow((event.target as HTMLElement).closest<HTMLElement>("[data-row]")?.dataset.row ?? null)}
+      onDragEnter={dragOver}
       onDragOver={dragOver}
       onDragLeave={({ currentTarget, clientX, clientY }) => {
         // Not relatedTarget: WebKit leaves it empty when the mouse only moves to another row.
@@ -377,10 +421,12 @@ function Row(props: {
   const pages = useStore((state) => state.pages);
   const isOpen = useStore((state) => state.expanded.has(page.id));
   const noTree = useStore((state) => state.folded.has("Pages"));
-  const then = useRef(false); // Rename was chosen: the closing menu must not take the focus back.
+  const then = useRef<(() => void) | null>(null); // What takes the focus once the menu has closed.
   const inTree = drag !== null;
   const name = titleOf(page);
   const database = isDatabase(page);
+  const folder = isFolder(page);
+  const holds = inTree && (folder || childrenOf(pages, page.id).length > 0);
   const tabIndex = tabStop ? 0 : -1;
 
   const beside = childrenOf(pages, page.parent);
@@ -389,9 +435,9 @@ function Row(props: {
   const moves: Array<[label: string, run: (() => void) | null]> = [
     ["Up", at > 0 ? () => movePage(page.id, page.parent, beside[at - 1]!.id) : null],
     ["Down", at < beside.length - 1 ? () => movePage(page.id, page.parent, beside[at + 2]?.id ?? null) : null],
-    ["Into the page above", at > 0 && !isDatabase(beside[at - 1]!) ? () => movePage(page.id, beside[at - 1]!.id, null) : null],
+    [`Into the ${at > 0 && isFolder(beside[at - 1]!) ? "folder" : "page"} above`, at > 0 && canGoInside(pages, page, beside[at - 1]!) ? () => movePage(page.id, beside[at - 1]!.id, null) : null],
     [
-      "Out of this page",
+      `Out of this ${parent && isFolder(parent) ? "folder" : "page"}`,
       parent
         ? () => {
             const above = childrenOf(pages, parent.parent);
@@ -408,7 +454,7 @@ function Row(props: {
       className={cn("row", current && (inTree || noTree) && "cur", drag?.className)}
       style={{ "--d": depth } as React.CSSProperties}
     >
-      {inTree && childrenOf(pages, page.id).length > 0 ? (
+      {holds ? (
         <button
           type="button"
           className="arr"
@@ -426,7 +472,14 @@ function Row(props: {
         <RenameField page={page} done={() => rename(false)} />
       ) : (
         <>
-          <button type="button" className="go" tabIndex={tabIndex} aria-current={current} onClick={() => openPage(page.id)}>
+          <button
+            type="button"
+            className="go"
+            tabIndex={tabIndex}
+            aria-current={current}
+            aria-expanded={folder ? isOpen : undefined}
+            onClick={() => (folder ? toggleExpanded(page.id) : openPage(page.id))}
+          >
             <Icon name={page.icon} />
             <span className="cut">{name}</span>
           </button>
@@ -439,18 +492,27 @@ function Row(props: {
               <DropdownMenuContent
                 onCloseAutoFocus={(event) => {
                   if (!then.current) return;
-                  then.current = false;
                   event.preventDefault();
-                  rename(true);
+                  then.current();
+                  then.current = null;
                 }}
               >
                 <DropdownMenuGroup>
-                  <DropdownMenuItem icon="pencil" onSelect={() => void (then.current = true)}>
+                  <DropdownMenuItem icon="pencil" onSelect={() => void (then.current = () => rename(true))}>
                     Rename
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon="star" onSelect={() => changePage(page.id, { favorite: !page.favorite })}>
-                    {page.favorite ? "Remove from favorites" : "Add to favorites"}
-                  </DropdownMenuItem>
+                  {folder ? (
+                    <>
+                      <IconSubmenu icon={page.icon} icons={FOLDER_ICONS} choose={(icon) => changePage(page.id, { icon })} />
+                      <DropdownMenuItem icon="folder" onSelect={() => ((then.current = () => {}), newFolder(page.id))}>
+                        New folder
+                      </DropdownMenuItem>
+                    </>
+                  ) : (
+                    <DropdownMenuItem icon="star" onSelect={() => changePage(page.id, { favorite: !page.favorite })}>
+                      {page.favorite ? "Remove from favorites" : "Add to favorites"}
+                    </DropdownMenuItem>
+                  )}
                   {!database && !databaseOf(page) && (
                     <DropdownMenuItem icon="table" onSelect={() => newDatabase(page.id)}>
                       Add a database inside
@@ -467,6 +529,11 @@ function Row(props: {
                         ))}
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
+                  )}
+                  {inTree && (
+                    <DropdownMenuItem icon="turn" onSelect={() => void (then.current = () => set({ dialog: { move: page.id } }))}>
+                      Move to…
+                    </DropdownMenuItem>
                   )}
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
@@ -485,11 +552,12 @@ function Row(props: {
 function RenameField({ page, done }: { page: Page; done: () => void }) {
   const field = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
+  const [folder] = useState(() => getState().folder!);
   const end = (keep: boolean, input = field.current!) => {
     if (finished.current) return;
     finished.current = true;
     const typed = input.value.trim();
-    if (keep && typed !== page.title) renamePage(page.id, typed);
+    if (keep && typed !== page.title) renamePage(page.id, typed, folder);
     done();
   };
   useLayoutEffect(() => {
@@ -506,7 +574,8 @@ function RenameField({ page, done }: { page: Page; done: () => void }) {
     <input
       ref={field}
       autoFocus
-      aria-label="Page name"
+      aria-label={isFolder(page) ? "Folder name" : "Page name"}
+      placeholder="Untitled"
       defaultValue={page.title}
       spellCheck={false}
       onBlur={() => end(true)}

@@ -17,6 +17,8 @@ export const PAGE_ICONS = {
   home: "Home",
 } as const;
 export type PageIcon = keyof typeof PAGE_ICONS;
+/** What a folder can have: any page icon, or the plain folder it starts with. */
+export const FOLDER_ICONS = { folder: "Folder", ...PAGE_ICONS } as const;
 
 export const COVERS = {
   green: { label: "Bottle green", color: "#2f6150" },

@@ -66,6 +66,22 @@ export const DropdownMenuSubContent = (props: ComponentProps<typeof Menu.SubCont
   </Menu.Portal>
 );
 
+/** A submenu with icons to choose from. */
+export const IconSubmenu = ({ icon, icons, choose }: { icon: string; icons: Record<string, string>; choose: (icon: string) => void }) => (
+  <DropdownMenuSub>
+    <DropdownMenuSubTrigger icon="image">Change icon</DropdownMenuSubTrigger>
+    <DropdownMenuSubContent>
+      <DropdownMenuRadioGroup value={icon} onValueChange={choose}>
+        {Object.entries(icons).map(([each, label]) => (
+          <DropdownMenuRadioItem key={each} value={each} icon={each as IconName}>
+            {label}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuSubContent>
+  </DropdownMenuSub>
+);
+
 /** Opens where the right mouse button is pressed. */
 export const ContextMenu = (props: ComponentProps<typeof Context.Root>) => <Context.Root modal={false} {...props} />;
 export const ContextMenuTrigger = Context.Trigger;

@@ -447,12 +447,16 @@ test("what happens to links and formulas when rows and databases are deleted and
       expect([links(pages, job2, jobs, "item"), seen(pages, job2, "amount")]).toEqual([[[], []], null]);
       expect(resultOf(pages, pages.find((page) => page.id === ravi)!, { id: "total" }, TODAY)).toMatchObject({ text: "₹21", note: "1 of 2 linked rows is empty" });
 
-      // A row that a restore moved to the top level (its database was in the trash) is no longer a row.
+      // A row waits for its database, then goes back to its place.
       yield* notes.trash(tea);
       yield* notes.trash(items);
-      yield* notes.restore(tea);
-      pages = yield* notes.restore(items);
-      expect(pages.find((page) => page.id === tea)!.parent).toBeNull();
+      expect(yield* refusal(notes, notes.restore(tea))).toContain("restore its database");
+      yield* notes.restore(items);
+      pages = yield* notes.restore(tea);
+      expect(pages.find((page) => page.id === tea)!.parent).toBe(items);
+
+      // Before, a restore could move it to the top level. There it is no longer a row.
+      pages = pages.map((page) => (page.id === tea ? { ...page, parent: null } : page));
       expect(propsOf(pages, job).item).toEqual([tea]);
       expect([links(pages, job, jobs, "item"), seen(pages, job, "amount")]).toEqual([[[], []], null]);
 
@@ -602,7 +606,7 @@ test("opening changes nothing: a notebook with only the stage 2 columns keeps it
     // Straight into the file, as only another program could: a list with a double and an unknown id,
     // a value that is no list, and a formula longer than is allowed now.
     const db = new Database(file);
-    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(3);
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(4);
     const stored = (id: string, column: "props" | "schema") => JSON.parse(db.query<Record<string, string>, [string]>(`SELECT ${column} FROM page WHERE id = ?`).get(id)![column]!);
     expect([stored(DB, "schema").v, stored(made.row, "props").v]).toEqual([1, 1]);
     const [r1, r2] = db.query<{ id: string }, [string]>("SELECT id FROM page WHERE parent = ? ORDER BY position").all(other).map((each) => each.id).concat(uuid()) as [string, string];
@@ -661,7 +665,7 @@ test("opening changes nothing: a notebook with only the stage 2 columns keeps it
       }),
     );
     const end = new Database(file, { readonly: true });
-    expect(end.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(3);
+    expect(end.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(4);
     end.close();
     expect(readdirSync(folder)).toEqual(["notes.db"]);
   } finally {

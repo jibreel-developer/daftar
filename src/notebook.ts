@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
 import { Effect, Schema } from "effect";
@@ -8,13 +8,13 @@ import { Cell, type Change, Column as DataColumn, type DatabaseSchema, EngineErr
 import { MAX_LENGTH, refsOf } from "./formula.ts";
 import { columnsOf, databasesOf, otherSide, type Side } from "./links.ts";
 import {
-  addChoices, ancestorsOf, canReadProps, childrenOf, convert, COVERS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
+  addChoices, ancestorsOf, canReadProps, childrenOf, convert, COVERS, FOLDER_ICONS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
   pageById, readProps, readSchema, schemaOf, schemaProblem, valuesOf, withCell, withLink, wordsOf, writeProps, writeSchema,
 } from "./pages.ts";
 import { EMPTY_DOC, findIn, foldQuery, pageText, plainText, propsText } from "./text.ts";
 
 /** The notebook format this app writes. Raise it together with a new step in `migrate`. */
-const VERSION = 3;
+const VERSION = 4;
 
 export const explain = (error: unknown): string => {
   // SqlError hides the useful SQLite text a few causes down.
@@ -41,6 +41,7 @@ type Row = {
   deleted_at: number | null;
   props: string | null;
   schema: string | null;
+  kind: Page["kind"];
 };
 
 const PAGE_TABLE = `CREATE TABLE page (
@@ -59,7 +60,6 @@ const PAGE_TABLE = `CREATE TABLE page (
 
 /** Format 1 to 2: database rows keep their values in `props`, databases their columns in `schema`. */
 const TO_FORMAT_2 = ["ALTER TABLE page ADD COLUMN props TEXT", "ALTER TABLE page ADD COLUMN schema TEXT"];
-
 /** Format 2 to 3: the history of database rows. It goes with its row when that is deleted forever. */
 const TO_FORMAT_3 = [
   // AUTOINCREMENT, so the id of an entry that was merged away never comes back as another one.
@@ -74,8 +74,10 @@ const TO_FORMAT_3 = [
       now TEXT)`,
   "CREATE INDEX change_page ON change(page)",
 ];
+/** Format 3 to 4: folders, which hold pages and have no text of their own. */
+const TO_FORMAT_4 = ["ALTER TABLE page ADD COLUMN kind TEXT NOT NULL DEFAULT 'page'"];
 /** The steps to each format, from format 1 on. */
-const STEPS = [TO_FORMAT_2, TO_FORMAT_3];
+const STEPS = [TO_FORMAT_2, TO_FORMAT_3, TO_FORMAT_4];
 
 const PAGE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -103,7 +105,7 @@ const SHAPES: readonly string[] = (() => {
   return shapes;
 })();
 
-const selectPages = `SELECT id, parent, position, title, icon, cover, favorite, created_at, updated_at, deleted_at, props, schema FROM page`;
+const selectPages = `SELECT id, parent, position, title, icon, cover, favorite, created_at, updated_at, deleted_at, props, schema, kind FROM page`;
 const toPage = ({ favorite, created_at, updated_at, deleted_at, ...row }: Row): Page => ({
   ...row,
   favorite: favorite === 1,
@@ -149,7 +151,8 @@ const inspect = (sql: SqliteClient.SqliteClient) =>
       AND typeof(icon) = 'text' AND typeof(cover) IN ('text', 'null') AND typeof(favorite) = 'integer' AND typeof(doc) = 'text'
       AND typeof(text) = 'text' AND typeof(created_at) = 'integer' AND typeof(updated_at) = 'integer'
       AND typeof(deleted_at) IN ('integer', 'null')
-      ${version >= 2 ? "AND typeof(props) IN ('text', 'null') AND typeof(schema) IN ('text', 'null')" : ""}) LIMIT 1`);
+      ${version >= 2 ? "AND typeof(props) IN ('text', 'null') AND typeof(schema) IN ('text', 'null')" : ""}
+      ${version >= 4 ? "AND typeof(kind) = 'text' AND kind IN ('page', 'folder')" : ""}) LIMIT 1`);
     if (misfits.length > 0) return yield* damaged("a page holds the wrong kind of value");
     if (version >= 3) {
       const wrong = yield* sql.unsafe(`SELECT 1 FROM change WHERE NOT (
@@ -160,6 +163,11 @@ const inspect = (sql: SqliteClient.SqliteClient) =>
     const pages = yield* sql<PageNode>`SELECT id, parent, position, created_at AS createdAt, deleted_at AS deletedAt FROM page`;
     if (pages.some((page) => !PAGE_ID.test(page.id))) return yield* damaged("a page id is not valid");
     if (hasLoop(pages)) return yield* damaged("a page is inside itself");
+    if (version >= 4) {
+      const folders = yield* sql`SELECT 1 FROM page WHERE kind = 'folder' AND (props IS NOT NULL OR schema IS NOT NULL OR cover IS NOT NULL
+        OR parent IN (SELECT id FROM page WHERE kind = 'page')) LIMIT 1`;
+      if (folders.length > 0) return yield* damaged("a folder has what only a page can have, or is inside a page");
+    }
     return version;
   });
 
@@ -178,20 +186,23 @@ const docText = (doc: string) => {
 /**
  * Copies a notes.db of an older format, say 1, to notes.db.v1.bak beside it, or notes.db.v1.2.bak and so on:
  * an older copy is never overwritten. The copy must open as a good notebook of that format, or nothing goes on.
- * Runs inside the upgrade transaction after its first read, so no other app can write in between.
+ * One with the same bytes, left by an upgrade that failed, is used again. Gives the new copy, or null when it is an old one.
+ * Never inside a transaction: on Linux, closing a file that SQLite has open in the same app drops SQLite's locks on it.
  */
 const backUp = (file: string, version: number) =>
   Effect.gen(function* () {
-    const copy = yield* Effect.try({
+    const { copy, made } = yield* Effect.try({
       try: () => {
         for (let n = 1; ; n++) {
           const name = `${file}.v${version}${n === 1 ? "" : `.${n}`}.bak`;
           try {
             copyFileSync(file, name, constants.COPYFILE_EXCL);
-            return name;
+            return { copy: name, made: true };
           } catch (error) {
             if ((error as { code?: string }).code !== "EEXIST") throw error;
           }
+          const there = lstatSync(name);
+          if (there.isFile() && there.size === statSync(file).size && readFileSync(name).equals(readFileSync(file))) return { copy: name, made: false };
         }
       },
       catch: (error) => new Error(`a backup of its notes.db could not be made (${explain(error)}). Nothing was changed.`),
@@ -204,17 +215,15 @@ const backUp = (file: string, version: number) =>
       Effect.catch(() => Effect.succeed(-1)),
     );
     if (found !== version) {
-      rmSync(copy, { force: true }); // Ours, and not a good copy.
+      if (made) rmSync(copy, { force: true }); // Ours, and not a good copy.
       return yield* refuse("the backup of its notes.db did not read back correctly. Nothing was changed.");
     }
+    return made ? copy : null;
   });
 
 /** Runs in one transaction: a crash or error part way leaves the file as it was. */
-const migrate = (sql: SqliteClient.SqliteClient, file: string) =>
+const migrate = (sql: SqliteClient.SqliteClient, version: number) =>
   Effect.gen(function* () {
-    const version = (yield* sql<{ user_version: number }>`PRAGMA user_version`)[0]!.user_version;
-    if (version === VERSION) return;
-
     if (version === 0) {
       yield* sql.unsafe(PAGE_TABLE);
       // The proof app kept one note in this table. It becomes the first page.
@@ -225,15 +234,15 @@ const migrate = (sql: SqliteClient.SqliteClient, file: string) =>
       yield* sql`INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at)
         VALUES (${crypto.randomUUID()}, NULL, 0, '', 'doc', ${doc}, ${docText(doc)}, ${time}, ${time})`;
       if (old) yield* sql`DROP TABLE note`;
-    } else yield* backUp(file, version);
+    }
 
     // The page table made above is format 1 too.
     for (const step of STEPS.slice(Math.max(version, 1) - 1).flat()) yield* sql.unsafe(step);
     yield* sql.unsafe(`PRAGMA user_version = ${VERSION}`);
   });
 
-/** Opens a notebook folder, creating its contents if needed. Closing the scope closes the database. */
-export const openNotebook = (folder: string) =>
+/** Opens a notebook folder, creating its contents if needed, unless `make` is false. Closing the scope closes the database. */
+export const openNotebook = (folder: string, make = true) =>
   Effect.gen(function* () {
     const file = databaseIn(folder);
     const exists = yield* Effect.try({
@@ -241,11 +250,12 @@ export const openNotebook = (folder: string) =>
         const real = existsSync(folder) ? realpathSync.native(folder) : folder;
         if (/\.app(\/|$)/i.test(real))
           throw new Error("it is inside an app, so an app update would delete the notes. Choose another folder.");
-        mkdirSync(folder, { recursive: true });
+        if (make) mkdirSync(folder, { recursive: true });
         // Also finds a link that leads nowhere, which SQLite would follow to make a file elsewhere.
         const found = lstatSync(file, { throwIfNoEntry: false });
         if (found && !found.isFile())
           throw new Error("its notes.db is a link or a folder, not a file. Nothing was changed. Choose the folder with the real notes.db.");
+        if (!found && !make) throw new Error("its notes.db is not there.");
         return found !== undefined;
       },
       catch: (error) => error,
@@ -261,13 +271,36 @@ export const openNotebook = (folder: string) =>
     // No WAL: there is one connection, and a WAL file would keep accepting writes after
     // the folder was moved or deleted, so saves would look fine and then be lost.
     const sql = yield* connect(file, false);
-    yield* inspect(sql);
+    // A copy written over the file keeps its identity. SQLite's own version number shows that, except when
+    // both files went through equally many changes; the time and size of the file show it then too.
+    const contents = Effect.map(sql<{ data_version: number }>`PRAGMA data_version`, (found) => found[0]!.data_version);
+    const began = yield* contents; // Before looking, so that what another app does from here on is seen.
+    const version = yield* inspect(sql);
     const [mode] = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode = DELETE`;
     if (mode?.journal_mode !== "delete")
       return yield* refuse("another app has its notes.db open. Close that app, then choose the folder again.");
     yield* sql`PRAGMA synchronous = FULL`;
     yield* sql`PRAGMA foreign_keys = ON`;
-    yield* sql.withTransaction(migrate(sql, file));
+
+    // Not taken before the journal mode above, which may write to the file itself.
+    const stamp = () => {
+      const stat = lstatSync(file, { throwIfNoEntry: false, bigint: true });
+      return stat && `${stat.mtimeNs}:${stat.size}`;
+    };
+
+    if (version < VERSION) {
+      const state = Effect.map(contents, (now) => `${now}:${stamp()}`);
+      const before = `${began}:${stamp()}`;
+      let copy: string | null = null;
+      const untouched = Effect.gen(function* () {
+        if ((yield* state) === before) return;
+        if (copy) rmSync(copy, { force: true }); // It may be half of the old and half of the new.
+        return yield* refuse("another app wrote to its notes.db just now. Nothing was changed. Close that app, then open the folder again.");
+      });
+      // A backup fails too when another Daftar has just upgraded the file: then that is what to say.
+      if (version > 0) copy = yield* Effect.tapError(backUp(file, version), () => untouched);
+      yield* sql.withTransaction(Effect.andThen(untouched, migrate(sql, version)));
+    }
 
     const rows = sql.unsafe<Row>(selectPages);
     const list = Effect.map(rows, (found) => found.map(toPage));
@@ -279,18 +312,10 @@ export const openNotebook = (folder: string) =>
     };
     const opened = identity();
     const inPlace = () => opened !== undefined && identity() === opened;
-
-    // A copy written over the file keeps its identity. SQLite's own version number shows that, except when
-    // both files went through equally many changes; the time and size of the file show it then too.
-    const contents = Effect.map(sql<{ data_version: number }>`PRAGMA data_version`, (found) => found[0]!.data_version);
-    const stamp = () => {
-      const stat = lstatSync(file, { throwIfNoEntry: false, bigint: true });
-      return stat && `${stat.mtimeNs}:${stat.size}`;
-    };
     const ours = yield* contents;
     let stamped = stamp();
     const overwritten = refuse(
-      `${file} was overwritten by another app or a copy, so nothing was written to it. Copy your unsaved text, then choose Change folder and this same folder to open what is there now.`,
+      `${file} was overwritten by another app or a copy, so nothing was written to it. Copy your unsaved text, then choose “Open folder…” in the All projects list and pick this same folder to open what is there now.`,
     );
     /** Runs inside the write transaction, so no other SQLite app can get in between. */
     const stillOurs = Effect.gen(function* () {
@@ -317,7 +342,7 @@ export const openNotebook = (folder: string) =>
         // SQLite refuses this too, but its message does not say what happened to the file.
         if (!inPlace())
           return yield* refuse(
-            `${file} was moved or replaced. Put it back and press Retry, or copy your text and choose Change folder.`,
+            `${file} was moved or replaced. Put it back and press Retry, or copy your text and choose “Open folder…” in the All projects list.`,
           );
         let wrote = false;
         return yield* sql
@@ -335,6 +360,8 @@ export const openNotebook = (folder: string) =>
       });
     const findAlive = (id: string) =>
       Effect.tap(find(id), ({ pages, page }) => (isAlive(pages, page) ? Effect.void : refuse("this page is in the trash.")));
+    /** A folder only holds pages: it has nothing to open or save, and no history. */
+    const refuseFolder = (page: Page, what = "text of its own") => (page.kind === "folder" ? refuse(`this is a folder, which has no ${what}.`) : Effect.void);
     const lastPosition = (pages: readonly Page[], parent: string | null) =>
       Math.max(-1, ...pages.filter((page) => page.parent === parent).map((page) => page.position)) + 1;
 
@@ -361,7 +388,7 @@ export const openNotebook = (folder: string) =>
 
     const open = (id: string) =>
       Effect.gen(function* () {
-        yield* findAlive(id);
+        yield* refuseFolder((yield* findAlive(id)).page);
         return (yield* sql<{ doc: string }>`SELECT doc FROM page WHERE id = ${id}`)[0]!.doc;
       });
 
@@ -375,6 +402,7 @@ export const openNotebook = (folder: string) =>
           Effect.gen(function* () {
             // In the trash is fine: the last words typed before deleting still count.
             const { pages, page } = yield* find(id);
+            yield* refuseFolder(page);
             const text = pageText(words, valuesText(pages, page));
             const now = Date.now();
             if (isRow(pages, page)) {
@@ -411,6 +439,15 @@ export const openNotebook = (folder: string) =>
         yield* create(crypto.randomUUID(), id);
       });
 
+    const createFolder = (id: string, parent: string | null) =>
+      Effect.gen(function* () {
+        yield* checkFolderPlace(parent === null ? null : (yield* findAlive(parent)).page);
+        yield* create(id, parent);
+        yield* sql`UPDATE page SET icon = 'folder', kind = 'folder' WHERE id = ${id}`;
+      });
+    const checkFolderPlace = (parent: Page | null) =>
+      parent === null || parent.kind === "folder" ? Effect.void : refuse("a folder only goes inside another folder.");
+
     const update = (
       id: string,
       next: { title?: string; icon?: string; cover?: string | null; favorite?: boolean },
@@ -419,7 +456,10 @@ export const openNotebook = (folder: string) =>
       Effect.gen(function* () {
         const { pages, page } = yield* findAlive(id);
         const { title, icon, cover, favorite } = { ...page, ...next };
-        if (!Object.hasOwn(PAGE_ICONS, icon)) return yield* refuse("this icon does not exist.");
+        const folder = page.kind === "folder";
+        if (!Object.hasOwn(folder ? FOLDER_ICONS : PAGE_ICONS, icon)) return yield* refuse("this icon does not exist.");
+        if (folder && next.cover != null) return yield* refuse("a folder has no cover.");
+        if (folder && next.favorite) return yield* refuse("a folder cannot be a favorite.");
         if (cover !== null && !Object.hasOwn(COVERS, cover)) return yield* refuse("this cover does not exist.");
         const edited = next.title !== undefined || next.icon !== undefined || next.cover !== undefined;
         if (isRow(pages, page)) yield* recordTitle(page, oneLine(title), restored);
@@ -433,9 +473,10 @@ export const openNotebook = (folder: string) =>
         if (page.props != null && pageById(pages, page.parent)?.schema != null) return yield* refuse("a row stays in its database.");
         if (parent !== null) {
           const target = (yield* findAlive(parent)).page;
+          if (page.kind === "folder") yield* checkFolderPlace(target);
           if (target.schema != null) return yield* refuse("only rows go inside a database.");
           if (target.id === id || ancestorsOf(pages, target).some((each) => each.id === id))
-            return yield* refuse("a page cannot be moved inside itself.");
+            return yield* refuse(`a ${page.kind} cannot be moved inside itself.`);
         }
         const order = childrenOf(pages, parent).map((page) => page.id).filter((each) => each !== id);
         const at = before === null ? order.length : order.indexOf(before);
@@ -547,9 +588,14 @@ export const openNotebook = (folder: string) =>
       Effect.gen(function* () {
         const { pages, page } = yield* find(id);
         if (page.deletedAt === null) return yield* refuse("this page is not in the trash.");
-        const home = ancestorsOf(pages, page).every((each) => each.deletedAt === null);
+        const gone = ancestorsOf(pages, page).find((each) => each.deletedAt !== null);
+        // At the top level it would be a page that can never go back. When its database is deleted forever, that is all it can be.
+        if (gone && page.props != null && pageById(pages, page.parent)?.schema != null)
+          return yield* refuse(gone.id === page.parent
+            ? `restore its database ${gone.title || "Untitled"} first.`
+            : `restore ${gone.title || "Untitled"} first: its database is in there.`);
         yield* sql`UPDATE page SET deleted_at = NULL WHERE id = ${id}`;
-        if (!home) yield* sql`UPDATE page SET parent = NULL, position = ${lastPosition(pages, null)} WHERE id = ${id}`;
+        if (gone) yield* sql`UPDATE page SET parent = NULL, position = ${lastPosition(pages, null)} WHERE id = ${id}`;
       });
 
     const remove = (id: string) =>
@@ -602,6 +648,7 @@ export const openNotebook = (folder: string) =>
     const history = (id: string) =>
       Effect.gen(function* () {
         const { pages, page } = yield* find(id);
+        yield* refuseFolder(page, "history");
         const stored = yield* sql<StoredChange>`SELECT * FROM change WHERE page = ${id} ORDER BY id DESC`;
         return stored.flatMap((each): Change[] => {
           const entry = readChange(each);
@@ -616,6 +663,7 @@ export const openNotebook = (folder: string) =>
     const restoreChange = (id: string, change: number) =>
       Effect.gen(function* () {
         const { pages, page } = yield* find(id);
+        yield* refuseFolder(page, "history");
         const [stored] = yield* sql<StoredChange>`SELECT * FROM change WHERE id = ${change} AND page = ${id}`;
         const entry = stored && readChange(stored);
         if (!entry) return yield* refuse("this change is not in the row's history.");
@@ -635,7 +683,7 @@ export const openNotebook = (folder: string) =>
         );
         const hits: Array<Hit & { rank: number; updatedAt: number }> = [];
         for (const page of pages) {
-          if (!isAlive(pages, page)) continue;
+          if (page.kind === "folder" || !isAlive(pages, page)) continue; // The pages inside a folder are found.
           const title = findIn(page.title, wanted);
           const text = findIn(texts.get(page.id) ?? "", wanted);
           const rank = title ? (title[0] === "" ? 0 : 1) : 2;
@@ -660,6 +708,7 @@ export const openNotebook = (folder: string) =>
       search,
       history,
       create: (id: string, parent: string | null) => thenList(create(id, parent)),
+      createFolder: (id: string, parent: string | null) => thenList(createFolder(id, parent)),
       update: (id: string, next: Parameters<typeof update>[1]) => thenList(update(id, next)),
       move: (...args: Parameters<typeof move>) => thenList(move(...args)),
       createDatabase: (id: string, parent: string | null) => thenList(createDatabase(id, parent)),

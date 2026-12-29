@@ -17,7 +17,10 @@ if (mac)
     { label: "Daftar", submenu: [{ role: "hide", accelerator: "h" }, { role: "quit", accelerator: "q" }] },
     {
       label: "File",
-      submenu: [{ label: "New Page", action: "new-page", accelerator: "n" }],
+      submenu: [
+        { label: "New Page", action: "new-page", accelerator: "n" },
+        { label: "New Project", action: "new-project", accelerator: "cmdorctrl+shift+n" },
+      ],
     },
     {
       label: "Edit",
@@ -37,6 +40,15 @@ if (mac)
       submenu: [
         { label: "Search", action: "search", accelerator: "k" },
         { label: "Show or Hide Sidebar", action: "toggle-sidebar", accelerator: "\\" },
+      ],
+    },
+    {
+      label: "Project",
+      submenu: [
+        { label: "All Projects", action: "all-projects", accelerator: "p" },
+        { type: "separator" },
+        // A key without a modifier gets Cmd. With one it gets only that, so these are Ctrl+1 to Ctrl+9.
+        ...Array.from({ length: 9 }, (_, at) => ({ label: `Project ${at + 1}`, action: `project-${at + 1}`, accelerator: `ctrl+${at + 1}` })),
       ],
     },
     { label: "Window", submenu: [{ role: "minimize", accelerator: "m" }, { role: "close", accelerator: "w" }] },
@@ -61,6 +73,15 @@ const window = new BrowserWindow({
   // This page can reach the engine, so it must never be replaced by a web page.
   navigationRules: JSON.stringify(["^*", "views://main/*"]),
 });
+
+/** Where the window buttons are with `trafficLightOffset`, from the top left. */
+let lights: { x: number; y: number } | null = null;
+const setTitle = (title: string) => {
+  const placed = mac && !window.isFullScreen(); // There the buttons are not in the window.
+  if (placed) lights ??= window.getWindowButtonPosition();
+  window.setTitle(title); // The Mac puts the buttons back in their own place, at once.
+  if (placed && lights) window.setWindowButtonPosition(lights.x, lights.y);
+};
 
 if (mac) keepAtLeast(window.ptr, 560, 420);
 
@@ -95,7 +116,7 @@ const runtime = ManagedRuntime.make(
         closeRequested: closing.requested,
         closeSeen: closing.seen,
         openExternal: (url) => Utils.openExternal(url),
-        setTitle: (title) => window.setTitle(title),
+        setTitle,
         setBackdrop: (backdrop) => mac && showDesktop(window.ptr, backdrop),
         nextCommand: Queue.take(commands),
         confirmDiscard: (reason) => agreesToLose("Discard changes", reason),

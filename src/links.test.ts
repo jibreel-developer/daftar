@@ -423,15 +423,15 @@ test("a whole database in the trash: every formula over it says so, never 0; res
   }),
 ));
 
-test("an item restored while its database is in the trash is a page, and its links are ignored", shop((notes, { items, tea, ravi, j1 }) =>
+test("an item that an older app moved out of its database is a page, and its links are ignored", shop((notes, { tea, ravi, j1 }, folder) =>
   Effect.gen(function* () {
-    yield* notes.trash(tea);
-    yield* notes.trash(items);
-    yield* notes.restore(tea);
-    const pages = yield* notes.restore(items);
+    const db = new Database(databaseIn(folder));
+    db.run("UPDATE page SET parent = NULL WHERE id = ?", [tea]);
+    db.close();
+    const pages = yield* notes.list;
+    expect(yield* notes.open(tea)).toContain("doc");
     expect([pageOf(pages, tea).parent, propsOf(pages, j1).item, cell(pages, j1, "amount")]).toEqual([null, [tea], null]);
     expect([cell(pages, ravi, "total"), note(pages, ravi, "total")]).toEqual([120, "2 of 3 linked rows are empty"]);
-    expect(yield* notes.open(tea)).toContain("doc");
   }),
 ));
 
@@ -465,7 +465,7 @@ test("the file holds links once, on the main side, and never a result", shop((no
       return { rows, version };
     };
     const { rows, version } = read();
-    expect(version).toBe(3);
+    expect(version).toBe(4);
     for (const row of rows.filter((each) => each.parent === jobs)) expect(Object.keys(JSON.parse(row.props!).values).every((id) => ["customer", "item", "qty", "paid"].includes(id))).toBe(true);
     for (const row of rows.filter((each) => each.parent === customers)) expect(JSON.parse(row.props!)).toEqual({ v: 1, values: {} });
     for (const row of rows) expect([row.props, row.text].join("\n")).not.toMatch(/30\.09|150\.09|"Paid"|Due|₹|\b120\b/);
@@ -475,7 +475,7 @@ test("the file holds links once, on the main side, and never a result", shop((no
     yield* notes.setSchema(jobs, { ...schema, columns: [...schema.columns, { id: "ship", name: "Ship to", type: "relation", target: customers, back: "Shipped" }] });
     yield* notes.setLink(j2, "ship", ravi, true);
     const after = read();
-    expect(after.version).toBe(3);
+    expect(after.version).toBe(4);
     expect(after.rows.filter((row, i) => JSON.stringify(row) !== JSON.stringify(rows[i])).map((row) => row.id).sort()).toEqual([jobs, j2].sort());
     expect([JSON.parse(after.rows.find((row) => row.id === jobs)!.schema!).v, after.rows.find((row) => row.id === j1)!.props]).toEqual([1, rows.find((row) => row.id === j1)!.props]);
   }),

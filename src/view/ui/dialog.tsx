@@ -1,5 +1,5 @@
 import { AlertDialog as Alert, Dialog as Radix } from "radix-ui";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useRef } from "react";
 import { cn } from "../cn.ts";
 import { notForIme } from "../ime.ts";
 import { Button } from "./button.tsx";
@@ -8,10 +8,23 @@ export const Dialog = Radix.Root;
 export const DialogTitle = Radix.Title;
 export const DialogClose = Radix.Close;
 
-export const DialogContent = ({ className, ...props }: ComponentProps<typeof Radix.Content>) => (
+/** Gives the focus back to where it was when a dialog opened. Radix does so only for its own Trigger, which none here has. */
+const useFocusBack = (own?: (event: Event) => void) => {
+  const opener = useRef(document.activeElement as HTMLElement | null);
+  return (event: Event) => {
+    own?.(event);
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    if (document.activeElement !== document.body) return; // Something that opened has it.
+    // The list of projects closes when it opens a dialog; its button is where the user came from then.
+    (opener.current?.isConnected ? opener.current : document.getElementById("projects"))?.focus({ preventScroll: true });
+  };
+};
+
+export const DialogContent = ({ className, onCloseAutoFocus, ...props }: ComponentProps<typeof Radix.Content>) => (
   <Radix.Portal>
     <Radix.Overlay className="shade" />
-    <Radix.Content aria-describedby={undefined} onEscapeKeyDown={notForIme} className={cn("dialog", className)} {...props} />
+    <Radix.Content aria-describedby={undefined} onEscapeKeyDown={notForIme} className={cn("dialog", className)} onCloseAutoFocus={useFocusBack(onCloseAutoFocus)} {...props} />
   </Radix.Portal>
 );
 
@@ -20,7 +33,7 @@ export const Confirm = (props: { title: string; detail: string; action: string; 
   <Alert.Root open onOpenChange={(open) => !open && props.onClose()}>
     <Alert.Portal>
       <Alert.Overlay className="shade over" />
-      <Alert.Content className="dialog ask" onEscapeKeyDown={notForIme}>
+      <Alert.Content className="dialog ask" onEscapeKeyDown={notForIme} onCloseAutoFocus={useFocusBack()}>
         <Alert.Title className="ask-title">{props.title}</Alert.Title>
         <Alert.Description>{props.detail}</Alert.Description>
         <div className="flex justify-end gap-2">

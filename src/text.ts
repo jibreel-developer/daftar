@@ -38,7 +38,15 @@ export const EMPTY_DOC = JSON.stringify({ type: "doc", content: [{ type: "paragr
 
 export const foldQuery = (query: string) => query.normalize("NFC").toLowerCase().trim();
 
+/** For names that look the same: written with other codes, or with signs that do not show. */
+export const looks = (name: string) => name.normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}+/gu, "").replace(/\s+/g, " ").trim();
+
 export const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** A name on one plain line: no control characters or turned writing directions, and cut to `most` whole letters. */
+export const plainLine = (text: string, most: number) => {
+  const clean = text.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+/gu, " ").trim();
+  return Array.from(letters.segment(clean), (each) => each.segment).slice(0, most).join("").trim();
+};
 
 /**
  * Finds `query` (already folded) in `text`. Returns the line around the first match, split in three

@@ -126,6 +126,10 @@
     user-select: none;
     cursor: default;
   }
+  /* An open dialog makes the body position: relative, and then WebKit draws a see-through ground as plain grey. */
+  body[data-scroll-locked] {
+    position: static !important;
+  }
   /* Fixed noise, half black and half white. Behind everything on the ground, over everything on the page. */
   body::before,
   #col::after {
@@ -553,10 +557,144 @@
   }
   .foot {
     display: flex;
-    gap: 2px;
+    align-items: center;
+    justify-content: space-between;
     padding: 8px;
   }
-  /* The notebook's folder, in the settings menu. */
+  /* Cuts off the pages of a project while they slide in. */
+  .tree {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+  }
+  /* The open project's icon between a dot for each of the others. How many fit is worked out in Projects.tsx. */
+  .capsule {
+    display: flex;
+    padding: 0 4px;
+    border-radius: 14px;
+    background: var(--raise);
+    box-shadow: var(--lift);
+  }
+  .capsule button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 28px;
+    border-radius: 12px;
+    color: var(--accent);
+  }
+  .capsule button[aria-current] {
+    width: 32px;
+  }
+  .capsule button:not([aria-current])::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 120ms var(--ease);
+  }
+  .capsule button:not([aria-current]):hover::before {
+    background: var(--text);
+    transform: scale(1.5);
+  }
+  .capsule button:focus-visible {
+    outline-offset: -2px;
+  }
+  /* The list of all projects: the picker of a link cell, with a row for each project. */
+  .pop.projects {
+    width: min(280px, calc(100vw - 16px));
+    max-height: min(440px, var(--radix-popper-available-height));
+  }
+  .projects .mi.cur {
+    background: var(--soft);
+    font-weight: 600;
+  }
+  .projects small {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  /* The folder of a project that has the name of another one. */
+  :is(.projects, .welcome) .cut:has(+ small) {
+    padding-top: 4px;
+  }
+  .projects .cut + small,
+  .welcome .cut + small {
+    display: block;
+    padding-bottom: 4px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .projects li input,
+  .form input {
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--ctl);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .projects li input:focus,
+  .form input:focus {
+    outline: 2px solid var(--ring);
+    outline-offset: -1px;
+  }
+  .problem {
+    color: var(--danger);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .projects .problem {
+    padding: 6px 8px;
+  }
+  .projects .ends {
+    display: flex;
+    justify-content: space-between;
+    margin: 4px -4px -4px;
+    padding: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .form > input,
+  .form > div {
+    margin-bottom: 12px;
+  }
+  .form > div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .form > div p {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 20px;
+    color: var(--muted);
+  }
+  .form footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  /* In an open folder without pages, under where their names would stand. */
+  #nav .none[data-in] {
+    padding-left: calc(var(--d) * 16px + 48px);
+    line-height: 24px;
+  }
   #grip {
     position: absolute;
     top: 0;
@@ -1763,6 +1901,13 @@
   }
   .welcome .btn {
     margin-top: 8px;
+  }
+  .welcome nav {
+    width: 280px;
+    max-width: 100%;
+    max-height: 40vh;
+    margin-top: 16px;
+    overflow: auto;
   }
 
   @media (max-width: 899px) {

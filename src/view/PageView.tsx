@@ -1,7 +1,7 @@
 import { Component, type ReactNode, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { Page } from "../api.ts";
-import { ancestorsOf, COVERS, type Cover, PAGE_ICONS, pageById } from "../pages.ts";
+import { ancestorsOf, COVERS, type Cover, isAlive, PAGE_ICONS, pageById } from "../pages.ts";
 import { cn } from "./cn.ts";
 import { PropList } from "./database/Cells.tsx";
 import { schemaOf, shownColumns } from "./database/data.ts";
@@ -158,8 +158,11 @@ function RowBody({ row, database, open }: { row: Page; database: Page; open: Ope
 }
 const openOf = (state: { open: OpenPage | null }) => state.open;
 
-export function PageView({ inert }: { inert: boolean }) {
+export function PageView({ inert: covered }: { inert: boolean }) {
   const open = useStore(openOf);
+  const folder = useStore((state) => state.folder);
+  const inert = useStore((state) => state.locked === "all") || covered;
+  const arriving = useStore((state) => state.locked && !state.open); // Another project's page is on its way.
   const pages = useStore((state) => state.pages);
   const panel = useStore((state) => state.panel && !state.narrow);
   const page = open && pageById(pages, open.id);
@@ -173,7 +176,7 @@ export function PageView({ inert }: { inert: boolean }) {
       <Bar page={main ?? null} />
       <Alerts />
       {main && page && open ? (
-        <Guard key={isDatabase(main) ? main.id : open.opened}>
+        <Guard key={isDatabase(main) ? `${folder}\n${main.id}` : open.opened}>
           <div id="view">
             {main.cover && Object.hasOwn(COVERS, main.cover) && <CoverStrip page={main} cover={main.cover as Cover} />}
             {isDatabase(main) ? (
@@ -189,9 +192,9 @@ export function PageView({ inert }: { inert: boolean }) {
           </div>
         </Guard>
       ) : (
-        <div id="view">
+        <div id="view" hidden={arriving}>
           <div className="nil pt-[20vh]">
-            <p className="mb-3">This notebook has no pages.</p>
+            <p className="mb-3">{pages.some((each) => each.kind === "page" && isAlive(pages, each)) ? "No page is open." : "No pages yet"}</p>
             <Button variant="primary" onClick={() => newPage()}>
               <Icon name="plus" />
               New page

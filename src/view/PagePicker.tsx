@@ -37,7 +37,7 @@ export function PagePicker() {
 
 const matching = (pages: readonly Page[], typed: string) =>
   pages
-    .filter((page) => isAlive(pages, page) && foldQuery(titleOf(page)).includes(foldQuery(typed)))
+    .filter((page) => isAlive(pages, page) && page.kind !== "folder" && foldQuery(titleOf(page)).includes(foldQuery(typed)))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 6);
 

@@ -114,7 +114,7 @@ function Entry({ change, title, busy, restore }: { change: Change; title: string
 export function History({ row, database }: { row: Page; database: Page }) {
   const pages = useStore((state) => state.pages);
   const history = useStore((state) => (state.history?.id === row.id ? state.history : null));
-  const busy = useStore((state) => state.restoring || state.locked);
+  const busy = useStore((state) => state.restoring || state.locked !== false);
   const [count, setCount] = useState(PART);
   const list = useRef<HTMLOListElement>(null);
   const pressed = useRef<HTMLElement | null>(null);
