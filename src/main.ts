@@ -6,7 +6,7 @@ import { RpcServer } from "effect/rpc";
 import { Api, Command, makeBridge, serverProtocol } from "./api.ts";
 import { makeClosing } from "./closing.ts";
 import { handlers } from "./engine.ts";
-import { keepAtLeast } from "./window.ts";
+import { keepAtLeast, showDesktop } from "./window.ts";
 
 const mac = process.platform === "darwin";
 
@@ -55,7 +55,7 @@ const window = new BrowserWindow({
   frame: { width: 1200, height: 800 },
   ...(mac && {
     titleBarStyle: "hiddenInset", // The sidebar leaves room for the window buttons.
-    trafficLightOffset: { x: 6, y: 6 }, // In line with the buttons of the 44px top strip.
+    trafficLightOffset: { x: 6, y: 14 }, // In line with the buttons of the sidebar's top strip and of the page's header.
   }),
   rpc: bridge.rpc,
   // This page can reach the engine, so it must never be replaced by a web page.
@@ -96,6 +96,7 @@ const runtime = ManagedRuntime.make(
         closeSeen: closing.seen,
         openExternal: (url) => Utils.openExternal(url),
         setTitle: (title) => window.setTitle(title),
+        setBackdrop: (backdrop) => mac && showDesktop(window.ptr, backdrop),
         nextCommand: Queue.take(commands),
         confirmDiscard: (reason) => agreesToLose("Discard changes", reason),
         flushed: closing.flushed,

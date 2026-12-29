@@ -132,12 +132,10 @@ export function Board({ database, schema, rows, cleared }: Props) {
   ];
   const n = all.length;
   return (
-    <div className="scx lanes" style={{ flex: 1, display: "flex", padding: "0 4px", margin: "0 -4px" }}>
+    <div className="scx" style={{ flex: 1 }}>
       <div
         className="board"
-        style={{
-          gridTemplateColumns: `repeat(${Math.max(n, 1)}, minmax(168px, ${n < 4 ? "300px" : "1fr"}))`,
-        }}
+        style={{ "--n": Math.max(n, 1), "--lane-max": n < 4 ? "300px" : "1fr" } as React.CSSProperties}
       >
         {all.map(([id, choice]) => (
           <Lane
@@ -176,6 +174,7 @@ function Lane(props: {
   const label = choice?.label ?? empty;
   const value = choice?.id ?? null;
   const formulas = shown.filter((each) => each.type === "formula");
+  const add = () => void addWith(database, "board", column.id, value, cleared);
   return (
     <section
       className={cn("lane", over && "over")}
@@ -202,13 +201,14 @@ function Lane(props: {
       }}
     >
       <h2>
-        {choice ? <Pill choice={choice} /> : <span>{empty}</span>}
-        <span>{rows.length}</span>
+        {choice ? <Pill choice={choice} /> : <span className="cut">{empty}</span>}
+        <span className="count">{rows.length}</span>
+        <IconButton icon="plus" label={`Add to ${label}`} onClick={add} />
       </h2>
       {rows.map((row) => (
         <Card key={row.id} row={row} column={column} shown={shown} results={resultsOf(pages, row, formulas, today)} links={linksOf(pages, row, shown)} current={row.id === current} />
       ))}
-      <button type="button" className="new" aria-label={`New in ${label}`} onClick={() => void addWith(database, "board", column.id, value, cleared)}>
+      <button type="button" className="new" aria-label={`New in ${label}`} onClick={add}>
         <Icon name="plus" />
         New
       </button>
@@ -271,7 +271,12 @@ const Card = memo(
     let formulas = 0;
     for (const each of shown) {
       const value = shownValue(row, each, each.type === "formula" ? results[formulas++] : undefined, links.get(each.id));
-      if (value !== null) values.push(<span key={each.id}>{value}</span>);
+      if (value !== null)
+        values.push(
+          <span key={each.id} className={each.type === "select" || each.type === "multi" ? undefined : "chip"}>
+            {typeof value === "string" ? <span className="cut">{value}</span> : value}
+          </span>,
+        );
       if (values.length === 3) break;
     }
     const value = cellOf(row, column) as string | null;
@@ -407,7 +412,7 @@ export function Calendar({ database, schema, rows, cleared }: Props) {
         </button>
         <IconButton icon="right" label="Next month" onClick={() => move(1)} />
       </div>
-      <div className="scx" style={{ flex: 1, display: "flex" }}>
+      <div className="scx" style={{ flex: 1 }}>
         <table className="cal">
           <thead>
             <tr>

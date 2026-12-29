@@ -1,4 +1,4 @@
-import { DropdownMenu as Menu } from "radix-ui";
+import { ContextMenu as Context, DropdownMenu as Menu } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../cn.ts";
 import { Icon, type IconName } from "../icons.tsx";
@@ -64,4 +64,19 @@ export const DropdownMenuSubContent = (props: ComponentProps<typeof Menu.SubCont
   <Menu.Portal>
     <Menu.SubContent sideOffset={4} collisionPadding={8} className="pop menu" {...props} />
   </Menu.Portal>
+);
+
+/** Opens where the right mouse button is pressed. */
+export const ContextMenu = (props: ComponentProps<typeof Context.Root>) => <Context.Root modal={false} {...props} />;
+export const ContextMenuTrigger = Context.Trigger;
+export const ContextMenuContent = (props: ComponentProps<typeof Context.Content>) => (
+  <Context.Portal>
+    <Context.Content collisionPadding={8} className="pop menu" {...props} />
+  </Context.Portal>
+);
+export const ContextMenuItem = ({ icon, children, ...props }: ItemProps & ComponentProps<typeof Context.Item>) => (
+  <Context.Item className="mi" {...props}>
+    {icon && <Icon name={icon} />}
+    <span className="cut">{children}</span>
+  </Context.Item>
 );

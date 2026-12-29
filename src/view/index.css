@@ -2,80 +2,110 @@
 @import "./fonts.css";
 
 @theme inline {
-  --color-bg: var(--bg);
-  --color-side: var(--side);
-  --color-pop: var(--pop);
-  --color-text: var(--text);
   --color-muted: var(--muted);
-  --color-line: var(--line);
-  --color-accent: var(--accent);
-  --color-soft: var(--soft);
-  --color-box: var(--box);
-  --color-danger: var(--danger);
-  --font-head: var(--head);
-  --font-sans: var(--body);
-  --font-mono: var(--mono);
 }
 
-/* ===== tokens: the same in both looks ===== */
-:root {
-  color-scheme: light dark;
-  --danger: light-dark(#a32f28, #f0a099);
-  --shadow:
-    0 0 0 1px light-dark(rgb(20 30 35 / 0.08), rgb(255 255 255 / 0.09)),
-    0 8px 24px light-dark(rgb(20 30 35 / 0.13), rgb(0 0 0 / 0.45));
-  --ease: cubic-bezier(0.23, 1, 0.32, 1);
-  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-}
-
-/* ===== teal ===== */
+/* ===== tokens: every colour of the app, light and dark =====
+   A theme gives some of these other values, on the root element: src/theme.ts works them out.
+   No rule below names a colour or a theme. The theme's own panel starts from these values again, as it can be dark
+   while the app is light. */
 :root,
-:root[data-look="teal"] {
+#theme {
+  color-scheme: light dark;
   --head: "Baloo 2", sans-serif;
   --body: Mukta, "Kohinoor Devanagari", sans-serif;
-  --bg: light-dark(#fff, #0f1c1e);
-  --side: light-dark(#d8ecea, #15292b);
-  --pop: light-dark(#fff, #1b3235);
-  --text: light-dark(#12302f, #e3f1f0);
-  --muted: light-dark(#456361, #a1bdbb);
-  --line: light-dark(#d9e8e6, #24403f);
-  --line2: light-dark(#bdd6d3, #35565a);
-  --ctl: light-dark(#6f918e, #6f9492);
-  --hover: light-dark(rgb(0 90 85 / 0.09), rgb(200 250 245 / 0.08));
-  --press: light-dark(rgb(0 90 85 / 0.16), rgb(200 250 245 / 0.14));
-  --accent: light-dark(#0b6e69, #6fd6cc);
-  --fill: light-dark(#0b6e69, #12807a);
-  --fill2: light-dark(#085853, #17928b);
-  --soft: light-dark(#dcf1ee, #1c4445);
-  --box: light-dark(#eaf6f4, #17302f);
-  --mark: light-dark(#ffdccf, #6b3322);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* surfaces */
+  --ground: light-dark(#d0d0d0, #3a3a3a); /* The window: the sidebar and the side panel sit on it. Can be see-through. */
+  --ground-over: var(--ground); /* The same, but solid: for a sidebar that lies over the page. */
+  --wash: none; /* The theme's colours, thin, over the page and all that is on it. */
+  --grain: 0; /* How much noise shows on the ground, */
+  --page-grain: 0; /* and on the page. */
+  --bg: light-dark(#fff, #1a1a1a); /* The page. */
+  --raise: light-dark(#f2f2f2, #555); /* The current row of the sidebar. */
+  --pop: light-dark(#fff, #2c2c2c); /* Menus and dialogs. */
+  --lane: light-dark(#efefef, #282828);
+  --card: light-dark(#fff, #1a1a1a);
+  --box: light-dark(#f4f4f4, #262626); /* Callouts, code, a hovered table row. */
+  --track: light-dark(#e6e6e6, #303030); /* Under the view switch and the row count. */
+  --thumb: light-dark(#fff, #5a5a5a); /* The chosen view. */
+
+  /* text */
+  --text: light-dark(#1c1c1c, #ededed);
+  --muted: light-dark(#4d4d4d, #bcbcbc);
+  --accent: light-dark(#1c1c1c, #ededed); /* Links, ticks and icons that are on. */
+
+  /* lines: see-through, for the page and the ground alike */
+  --line: light-dark(rgb(0 0 0 / 0.11), rgb(255 255 255 / 0.12));
+  --line2: light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.22));
+  --ctl: light-dark(#707070, #969696); /* Outlines of fields and tick boxes. */
+  --ring: light-dark(#1c1c1c, #ededed); /* Focus, the open card, where a drag lands. */
+
+  /* states */
+  --hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
+  --press: light-dark(rgb(0 0 0 / 0.11), rgb(255 255 255 / 0.14));
+  --soft: light-dark(#e2e2e2, #404040); /* Selected. */
+  --select: light-dark(rgb(0 0 0 / 0.22), rgb(255 255 255 / 0.24)); /* Selected text. */
+  --mark: light-dark(rgb(0 0 0 / 0.17), rgb(255 255 255 / 0.25)); /* Highlighted text. */
+  --fill: light-dark(#262626, #ededed); /* The main button, a ticked box, today. */
+  --fill2: light-dark(#454545, #fff);
+  --on-fill: light-dark(#fff, #1a1a1a);
+
+  /* depth */
+  --shade: light-dark(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.5));
+  --shadow:
+    0 0 0 1px light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.12)),
+    0 8px 24px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.45));
+  --lift: 0 1px 2px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.3));
+
+  /* the theme panel: what is dragged there lies on any colour, so it looks the same in light and dark */
+  --knob: #fff;
+  --knob-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 4px rgb(0 0 0 / 0.3);
+  --hues: radial-gradient(circle, #999, transparent 90px), conic-gradient(from 90deg, #d55, #d5d, #55d, #5dd, #5d5, #dd5, #d55);
+
+  /* colours with a meaning: delete and errors, and the dots of Select choices */
+  --danger: light-dark(#a32f28, #f4aaa3);
+  --danger-fill: light-dark(#a32f28, #b23e36);
+  --danger-fill2: light-dark(#8a2620, #a2362e);
+  --on-danger: #fff;
+  --dot-grey: light-dark(#808080, #a8a8a8);
+  --dot-brown: light-dark(#9a6a48, #d0a07c);
+  --dot-orange: light-dark(#d26a12, #f8a45f);
+  --dot-yellow: light-dark(#d98a00, #ffc857);
+  --dot-green: light-dark(#23855a, #6fd3a2);
+  --dot-blue: light-dark(#2f6fd0, #8fb8f5);
+  --dot-purple: light-dark(#7a4fd0, #b297f5);
+  --dot-red: light-dark(#c23a3a, #f08a8a);
+
+  /* on the ground: what the sidebar and the side panel use in place of the token of the same name. The page's own values,
+     until a theme has a ground so unlike its page that the page's text cannot be read there. */
+  --ground-text: var(--text);
+  --ground-muted: var(--muted);
+  --ground-accent: var(--accent);
+  --ground-line: var(--line);
+  --ground-line2: var(--line2);
+  --ground-ctl: var(--ctl);
+  --ground-ring: var(--ring);
+  --ground-hover: var(--hover);
+  --ground-press: var(--press);
+  --ground-soft: var(--soft);
+  --ground-select: var(--select);
+  --ground-mark: var(--mark);
+  --ground-fill: var(--fill);
+  --ground-fill2: var(--fill2);
+  --ground-on-fill: var(--on-fill);
+  --ground-box: var(--box);
+  --ground-pop: var(--pop);
+  --ground-field: var(--bg); /* Under what is typed or ticked there. */
+  --ground-danger: light-dark(#8f2620, #ffb3ac);
 }
-/* ===== plum ===== */
-:root[data-look="plum"] {
-  --head: Halant, serif;
-  --body: Hind, "Kohinoor Devanagari", sans-serif;
-  --bg: light-dark(#fff, #1c151e);
-  --side: light-dark(#3b1f42, #271a2b);
-  --pop: light-dark(#fff, #2d2131);
-  --text: light-dark(#2a1a2e, #f0e8f1);
-  --muted: light-dark(#6b5870, #b9a8bd);
-  --line: light-dark(#eae2ec, #3a2c3e);
-  --line2: light-dark(#d9ccdc, #4d3b52);
-  --ctl: light-dark(#92809a, #8d7a93);
-  --hover: light-dark(rgb(80 30 90 / 0.06), rgb(245 225 250 / 0.08));
-  --press: light-dark(rgb(80 30 90 / 0.12), rgb(245 225 250 / 0.14));
-  --accent: light-dark(#7c2d7a, #e3a3df);
-  --fill: light-dark(#7c2d7a, #8f3c8c);
-  --fill2: light-dark(#632262, #a34a9f);
-  --soft: light-dark(#f3e6f3, #3f2943);
-  --box: light-dark(#f8f2f9, #291e2d);
-  --mark: light-dark(#ffe39a, #5d4715);
+:is(:root, #theme)[data-theme="light"] {
+  color-scheme: light;
+}
+:is(:root, #theme)[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @layer components {
@@ -89,12 +119,23 @@
   }
   body {
     overflow: hidden;
-    background: var(--bg);
+    background: var(--ground);
     color: var(--text);
     font: 400 16px/1.6 var(--body);
     -webkit-font-smoothing: antialiased;
     user-select: none;
     cursor: default;
+  }
+  /* Fixed noise, half black and half white. Behind everything on the ground, over everything on the page. */
+  body::before,
+  #col::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: url("./grain.png") 0 0 / 128px;
+    opacity: var(--grain);
+    pointer-events: none;
   }
   .page {
     user-select: text;
@@ -123,7 +164,7 @@
     scrollbar-width: thin;
   }
   ::selection {
-    background: var(--soft);
+    background: var(--select);
     color: var(--text);
   }
   /* The page keeps its selection while a menu or the sidebar has the focus, but only shows it
@@ -135,7 +176,7 @@
     outline: none;
   }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: 1px;
   }
   [contenteditable]:focus-visible,
@@ -159,7 +200,7 @@
     place-items: center;
     width: 28px;
     height: 28px;
-    border-radius: 6px;
+    border-radius: 8px;
     color: var(--muted);
     flex: none;
   }
@@ -180,7 +221,7 @@
     gap: 6px;
     height: 30px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: 8px;
     font-size: 14px;
     font-weight: 600;
     white-space: nowrap;
@@ -190,20 +231,23 @@
   }
   .btn.pri {
     background: var(--fill);
-    color: #fff;
+    color: var(--on-fill);
   }
   .btn.pri:hover {
     background: var(--fill2);
   }
   .btn.sec {
-    box-shadow: inset 0 0 0 1px var(--line2);
+    background: var(--soft);
+  }
+  .btn.sec:hover {
+    box-shadow: inset 0 0 0 1px var(--ctl);
   }
   .btn.danger {
-    background: light-dark(#a32f28, #b23e36);
-    color: #fff;
+    background: var(--danger-fill);
+    color: var(--on-danger);
   }
   .btn.danger:hover {
-    background: light-dark(#8a2620, #a2362e);
+    background: var(--danger-fill2);
   }
   .btn svg {
     width: 16px;
@@ -212,13 +256,13 @@
   .btn,
   .ib,
   .mi,
-  #find,
-  .foot button,
+  .sb,
+  .fold,
   .row,
-  .row .go {
+  .row .go,
+  .tab {
     transition:
       transform 120ms var(--ease),
-      translate 120ms var(--ease),
       background-color 120ms var(--ease),
       box-shadow 120ms var(--ease),
       color 120ms var(--ease);
@@ -229,20 +273,23 @@
     .ib:active {
       transform: scale(0.96);
     }
-    .btn.pri:hover:not(:active) {
-      translate: 0 -1px;
-      box-shadow: 0 3px 8px -3px var(--fill2);
-    }
-    #find:active,
-    .foot button:active,
+    .sb:active,
     .row:not(.dragged) .go:active {
       transform: scale(0.98);
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    :is(.btn, .ib, #find, .foot button, .row:not(.dragged) .go):active {
+    :is(.btn, .ib, .sb, .row:not(.dragged) .go):active {
       box-shadow: inset 0 0 0 1px var(--line2);
     }
+  }
+
+  .ib:disabled {
+    background: none;
+    color: var(--muted);
+    opacity: 0.4;
+    transform: none;
+    box-shadow: none;
   }
 
   /* Out of sight until the Tab key reaches it. */
@@ -269,55 +316,75 @@
   }
 
   /* ---------- sidebar ---------- */
+  /* What stands on the ground takes the ground's colours. Menus open outside of both, and keep the page's. */
+  #side,
+  #panel {
+    --text: var(--ground-text);
+    --muted: var(--ground-muted);
+    --accent: var(--ground-accent);
+    --line: var(--ground-line);
+    --line2: var(--ground-line2);
+    --ctl: var(--ground-ctl);
+    --ring: var(--ground-ring);
+    --hover: var(--ground-hover);
+    --press: var(--ground-press);
+    --soft: var(--ground-soft);
+    --select: var(--ground-select);
+    --mark: var(--ground-mark);
+    --fill: var(--ground-fill);
+    --fill2: var(--ground-fill2);
+    --on-fill: var(--ground-on-fill);
+    --box: var(--ground-box);
+    --pop: var(--ground-pop);
+    --bg: var(--ground-field);
+    --danger: var(--ground-danger);
+    color-scheme: var(--ground-scheme, inherit);
+    color: var(--text);
+  }
   #side {
     position: relative;
     flex: none;
     display: flex;
     flex-direction: column;
-    background: var(--side);
-    border-right: 1px solid var(--line);
     font-size: 14px;
     line-height: 20px;
   }
+  /* Its buttons stand in line with the Mac's window buttons and with those of the page's header, 8px down. */
   .strip {
-    height: 44px;
+    height: 52px;
     flex: none;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 2px;
-    padding: 0 8px 0 84px;
+    padding: 8px 8px 0 84px;
   }
-  #find,
-  .foot button {
+  /* New page and Search. Their icons stand over those of the pages. */
+  .sb {
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 30px;
-    padding: 0 8px;
-    border-radius: 6px;
-    color: var(--muted);
+    height: 32px;
+    padding: 0 8px 0 22px;
+    border-radius: 8px;
     font-weight: 500;
   }
-  #find:hover,
-  .foot button:hover,
-  .foot button[aria-expanded="true"] {
-    background: var(--hover);
-    color: var(--text);
+  .sb svg {
+    color: var(--muted);
   }
-  #find:active,
-  .foot button:active {
+  .sb:hover,
+  .sb[aria-expanded="true"] {
+    background: var(--hover);
+  }
+  .sb:active {
     background: var(--press);
   }
-  /* The looks paint the search field's background, so its hover is a border. */
-  #find:hover {
-    box-shadow: inset 0 0 0 1px var(--ctl);
-  }
-  #find kbd {
+  .sb kbd {
     margin-left: auto;
     font: inherit;
     font-size: 13px;
+    color: var(--muted);
   }
   .sec {
     padding: 0 8px;
@@ -328,21 +395,42 @@
     padding: 0 8px 16px;
   }
   #nav h2 {
+    padding-top: 16px;
+  }
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
     font-size: 13px;
     font-weight: 600;
     color: var(--muted);
-    padding: 16px 8px 4px;
+  }
+  .fold:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .fold svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 2;
+    transition: transform 120ms var(--ease);
+  }
+  .fold[aria-expanded="false"] svg {
+    transform: rotate(-90deg);
   }
   #nav .none {
-    padding: 4px 8px;
+    padding: 4px 8px 4px 22px;
     color: var(--muted);
   }
   .row {
     position: relative;
     display: flex;
     align-items: center;
-    height: 30px;
-    border-radius: 6px;
+    height: 32px;
+    border-radius: 8px;
     padding-left: calc(var(--d, 0) * 16px);
   }
   .row:hover {
@@ -351,16 +439,20 @@
   .row .go {
     flex: 1;
     min-width: 0;
-    height: 30px;
+    height: 32px;
     display: flex;
     align-items: center;
     gap: 8px;
     padding-right: 8px;
-    border-radius: 6px;
+    border-radius: 8px;
     font-weight: 500;
   }
   .row .go:active {
     background: var(--press);
+  }
+  .row.cur {
+    background: var(--raise);
+    box-shadow: var(--lift);
   }
   .row.cur .go {
     font-weight: 600;
@@ -429,7 +521,7 @@
     height: 24px;
     margin-right: 4px;
     padding: 0 6px;
-    border: 1px solid var(--accent);
+    border: 1px solid var(--ring);
     border-radius: 4px;
     background: var(--bg);
     color: var(--text);
@@ -439,7 +531,7 @@
     opacity: 0.4;
   }
   .row.inside {
-    box-shadow: inset 0 0 0 2px var(--accent);
+    box-shadow: inset 0 0 0 2px var(--ring);
   }
   .row:is(.above, .below)::after {
     content: "";
@@ -447,7 +539,7 @@
     left: calc(var(--d, 0) * 16px + 22px);
     right: 0;
     height: 2px;
-    background: var(--accent);
+    background: var(--ring);
     pointer-events: none;
   }
   .row.above::after {
@@ -460,18 +552,11 @@
     left: 22px; /* The page lands at the top level. */
   }
   .foot {
+    display: flex;
+    gap: 2px;
     padding: 8px;
-    border-top: 1px solid var(--line);
   }
-  .foot #book {
-    color: var(--text);
-  }
-  .foot #book svg:last-child {
-    margin-left: auto;
-    width: 14px;
-    height: 14px;
-    color: var(--muted);
-  }
+  /* The notebook's folder, in the settings menu. */
   #grip {
     position: absolute;
     top: 0;
@@ -479,13 +564,13 @@
     width: 8px;
     height: 100%;
     cursor: col-resize;
-    z-index: 5;
+    z-index: 6; /* Over a cover. */
   }
   #grip::after {
     content: "";
     position: absolute;
-    inset: 0 3px;
-    background: var(--accent);
+    inset: 20px 3px; /* The straight part of the page's edge. */
+    background: var(--ring);
     opacity: 0;
     transition: opacity 120ms;
   }
@@ -500,11 +585,41 @@
 
   /* ---------- page ---------- */
   #col {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
+    margin: 8px;
+    border-radius: 12px;
+    overflow: clip;
     background: var(--bg);
+    box-shadow: 0 0 0 1px var(--ground-line);
+  }
+  /* The wash lies over lanes, cards and boxes too, so all of them take the theme's colours. Below menus. */
+  #col::before,
+  #col::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+  }
+  #col::before {
+    background: var(--wash);
+  }
+  #col::after {
+    opacity: var(--page-grain);
+  }
+  /* Beside the sidebar, not under it: on a narrow window the scrim stands between the two. */
+  #side + #col {
+    margin-left: 0;
+  }
+  /* The ground over the page moves the window too. */
+  #edge {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 8px;
   }
   .bar {
     height: 44px;
@@ -513,10 +628,11 @@
     align-items: center;
     gap: 4px;
     padding: 0 12px 0 16px;
+    border-bottom: 1px solid var(--line);
     font-size: 14px;
   }
   .bar:has(#openside) {
-    padding-left: 84px;
+    padding-left: 76px;
   }
   [data-titlebar] :is(.strip, .bar:has(#openside)) {
     padding-left: 8px;
@@ -532,31 +648,47 @@
     display: flex;
     align-items: center;
     min-width: 0;
+    overflow: hidden;
   }
   #crumbs li {
     display: flex;
     align-items: center;
-    min-width: 0;
+    flex-shrink: 1000; /* The pages above give way before the open one does, down to their icons. */
+    min-width: 40px;
     color: var(--muted);
   }
   #crumbs li:last-child {
+    flex-shrink: 1;
     color: var(--text);
     font-weight: 500;
   }
-  #crumbs li button,
-  #crumbs li > span.c {
-    padding: 0 6px;
-    height: 26px;
-    line-height: 26px;
-    border-radius: 6px;
+  #crumbs .c {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 28px;
     max-width: 240px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  #crumbs .c:focus-visible {
+    outline-offset: -2px;
+  }
+  #crumbs svg {
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
   }
   #crumbs button:hover {
     background: var(--hover);
     color: var(--text);
   }
   #crumbs .sl {
-    color: var(--ctl);
+    width: 12px;
+    height: 12px;
+    stroke-width: 2;
   }
   #saved {
     color: var(--muted);
@@ -574,7 +706,7 @@
     align-items: center;
     gap: 12px;
     flex: none;
-    margin: 0 16px 8px;
+    margin: 8px 16px;
     padding: 8px 8px 8px 14px;
     border-radius: 8px;
     background: var(--box);
@@ -591,11 +723,13 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    scroll-padding-top: 52px; /* What gets the focus never stops under a database's header. */
     position: relative;
   }
   .cover {
     height: 148px;
     position: relative;
+    z-index: 5; /* Over the wash: a cover keeps its colour. */
   }
   .cover .btn {
     position: absolute;
@@ -621,6 +755,8 @@
   }
   .cover + .page {
     padding-top: 24px;
+  }
+  .cover + :is(.page, .dbp) {
     min-height: calc(100% - 148px);
   }
   .pico {
@@ -642,19 +778,19 @@
   .pico[aria-expanded="true"] {
     background: var(--hover);
   }
-  :is(.page, .dbp) h1 {
+  .page h1 {
     font: 700 36px/1.28 var(--head);
     letter-spacing: -0.015em;
     overflow-wrap: anywhere;
   }
-  :is(.page, .dbp) h1 span {
+  .page h1 span {
     display: block;
     min-height: 1.28em;
     cursor: text;
   }
   :is(.page, .dbp) h1 span:empty::before {
     content: attr(data-ph);
-    color: light-dark(#8b9499, #79838a);
+    color: var(--muted);
     pointer-events: none;
   }
   .edited {
@@ -799,7 +935,7 @@
     background: var(--bg);
   }
   input[type="checkbox"]:hover::before {
-    border-color: var(--accent);
+    border-color: var(--ring);
   }
   input[type="checkbox"]:checked::before {
     background: var(--fill);
@@ -808,7 +944,7 @@
   input[type="checkbox"]:checked::after {
     width: 5px;
     height: 9px;
-    border: solid #fff;
+    border: solid var(--on-fill);
     border-width: 0 2px 2px 0;
     transform: translateY(-1px) rotate(45deg);
   }
@@ -871,7 +1007,7 @@
   }
   mark {
     background: var(--mark);
-    color: inherit;
+    color: var(--text);
     border-radius: 2px;
   }
   .tiptap > .node-pageLink,
@@ -914,6 +1050,7 @@
   }
   .slot:hover {
     background: var(--press);
+    color: var(--text);
   }
   .slot b {
     font-weight: 500;
@@ -921,7 +1058,7 @@
   }
   .ProseMirror-selectednode > button,
   hr.ProseMirror-selectednode {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     border-radius: 6px;
   }
   .tiptap :is(p, h2, h3, h4, pre).is-empty::before {
@@ -953,7 +1090,7 @@
     overflow: auto;
     background: var(--pop);
     color: var(--text);
-    border-radius: 8px;
+    border-radius: 10px;
     box-shadow: var(--shadow);
     padding: 4px;
     font-size: 14px;
@@ -1119,13 +1256,13 @@
     width: 100%;
     height: 32px;
     padding: 0 8px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--ctl);
     border-radius: 6px;
     background: var(--bg);
     margin-bottom: 4px;
   }
   .lkp > input:focus {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: -1px;
   }
 
@@ -1164,12 +1301,241 @@
     padding: 0 10px 0 28px;
   }
 
+  /* ---------- the theme panel ---------- */
+  .pop#theme {
+    width: 340px;
+    max-width: calc(100vw - 16px);
+    max-height: var(--radix-popper-available-height);
+    padding: 8px;
+    border-radius: 14px;
+  }
+  .modes {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--box);
+  }
+  .modes button {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    height: 30px;
+    border-radius: 7px;
+    color: var(--muted);
+  }
+  .modes button:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .modes button[data-state="on"] {
+    color: var(--text);
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .colours {
+    position: relative;
+    margin-top: 8px;
+    border-radius: 10px;
+    background: var(--box);
+  }
+  /* The buttons stand in the corner, where no handle comes. */
+  .colours > .ib {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+  }
+  .colours > .ib[aria-label^="Remove"] {
+    right: 36px;
+  }
+  .field {
+    position: relative;
+    height: 230px;
+    touch-action: none;
+  }
+  /* A dot every 11px, in the colour that is under it: hues around the centre, grey at it. */
+  .field::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--hues);
+    mask: radial-gradient(circle, #000 0.9px, transparent 1.2px) center / 11px 11px;
+    opacity: 0.6;
+  }
+  .handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 30px;
+    height: 30px;
+    border: 2px solid var(--knob);
+    border-radius: 50%;
+    box-shadow: var(--knob-shadow);
+  }
+  .handle.first {
+    width: 42px;
+    height: 42px;
+  }
+  .handle.on {
+    z-index: 1;
+    border-width: 4px;
+  }
+  .handle:focus-visible {
+    outline-offset: 3px;
+  }
+  .palette {
+    display: flex;
+    align-items: center;
+    margin-top: 10px;
+  }
+  .palette .ib {
+    width: 24px;
+  }
+  .palette .ib svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2;
+  }
+  .swatches {
+    flex: 1;
+    display: flex;
+    justify-content: space-between;
+  }
+  .swatches button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+  }
+  .swatches i {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--line2);
+  }
+  .swatches i.none {
+    border: 1.5px dashed var(--ctl);
+    box-shadow: none;
+  }
+  .swatches button:hover {
+    background: var(--hover);
+  }
+  .swatches button[data-state="on"] {
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+  .swatches button:focus-visible {
+    outline-offset: 0;
+  }
+  .pages {
+    display: flex;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 0 2px;
+  }
+  .pages i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--line2);
+  }
+  .pages i.on {
+    background: var(--text);
+  }
+  .amounts {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 8px 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .wave > span {
+    position: relative;
+    display: block;
+    width: 236px;
+    height: 36px;
+    margin-top: 8px;
+  }
+  .wave svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    stroke: var(--ctl);
+    stroke-width: 2;
+    opacity: 0.5;
+  }
+  .wave svg.done {
+    stroke: var(--accent);
+    opacity: 1;
+  }
+  .wave input {
+    appearance: none;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 8px;
+    background: none;
+  }
+  .wave input::-webkit-slider-runnable-track {
+    background: none;
+  }
+  .wave input::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px;
+    height: 32px;
+    border-radius: 6px;
+    background: var(--knob);
+    box-shadow: var(--knob-shadow);
+  }
+  .grain {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .dial {
+    border-radius: 50%;
+    touch-action: none;
+  }
+  .dial svg {
+    display: block;
+    width: 56px;
+    height: 56px;
+  }
+  .dial circle.f {
+    fill: var(--ctl);
+    opacity: 0.6;
+  }
+  .dial circle.f.on {
+    fill: var(--accent);
+    opacity: 1;
+  }
+  .dial .knob {
+    fill: var(--soft);
+    stroke: var(--ctl);
+    stroke-width: 1;
+  }
+  .dial path {
+    stroke: var(--text);
+    stroke-width: 2.4;
+  }
+  .accents {
+    display: flex;
+    align-items: center;
+    padding: 6px 0 0 8px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .accents .swatches {
+    margin-left: 8px;
+  }
+
   /* ---------- dialogs ---------- */
   .shade,
   #scrim {
     position: fixed;
     inset: 0;
-    background: light-dark(rgb(20 28 32 / 0.22), rgb(0 0 0 / 0.5));
+    background: var(--shade);
   }
   .shade {
     z-index: 70;
@@ -1184,6 +1550,9 @@
   #scrim {
     z-index: 39;
   }
+  #scrim.clear {
+    background: none; /* The page shows what the theme does to it. */
+  }
   .dialog {
     position: fixed;
     z-index: 71;
@@ -1196,7 +1565,7 @@
     overflow: hidden;
     background: var(--pop);
     color: var(--text);
-    border-radius: 8px;
+    border-radius: 12px;
     box-shadow: var(--shadow);
   }
   .ask {
@@ -1284,9 +1653,6 @@
     color: var(--muted);
     font-size: 14px;
   }
-  .rs .s mark {
-    color: var(--text);
-  }
   .th {
     display: flex;
     align-items: center;
@@ -1332,7 +1698,7 @@
     gap: 16px;
     width: max-content;
     max-width: calc(100vw - 32px);
-    /* The look's ink: deep on a light page, pale on a dark one. */
+    /* The page turned around: deep on a light one, pale on a dark one. */
     background: var(--text);
     color: var(--bg);
     border-radius: 8px;
@@ -1356,10 +1722,11 @@
     padding: 2px 8px;
     margin-right: -8px;
     border-radius: 6px;
-    color: var(--accent); /* Each look gives the other scheme's accent below: the toast is the page turned around. */
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   #toast button:hover {
-    background: light-dark(rgb(255 255 255 / 0.12), rgb(0 0 0 / 0.08));
+    background: color-mix(in srgb, currentColor 14%, transparent);
   }
   #toast button:focus-visible {
     outline-color: currentColor;
@@ -1373,7 +1740,11 @@
     align-items: center;
     justify-content: center;
     gap: 12px;
+    margin: 8px;
     padding: 0 32px 8vh;
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--ground-line);
     text-align: center;
   }
   .welcome h1 {
@@ -1395,21 +1766,30 @@
       position: fixed;
       inset: 0 auto 0 0;
       z-index: 40;
+      background: var(--ground-over);
       box-shadow: var(--shadow);
+    }
+    #side::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: url("./grain.png") 0 0 / 128px;
+      opacity: var(--grain);
     }
   }
 
   /* ---------- databases ---------- */
   .props {
     margin-top: 16px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--line);
+    border-top: 1px solid var(--line);
     font-size: 15px;
   }
   .props > div {
     display: flex;
     align-items: center;
-    min-height: 34px;
+    min-height: 37px;
+    border-bottom: 1px solid var(--line);
   }
   .props dt {
     width: 124px;
@@ -1460,7 +1840,7 @@
   }
   .cell:focus-visible,
   input.cell:focus {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
   .cell .none {
@@ -1510,115 +1890,181 @@
   .url .lnk {
     padding-right: 32px;
   }
-  /* Select choices. Each look paints them from --pc (solid) or --dot. */
-  .pill {
+  /* Select choices: an outlined chip with a dot of the choice's colour. A card's other values are chips without one. */
+  .pill,
+  .chip {
     display: inline-block;
-    padding: 0 8px;
-    border-radius: 5px;
+    padding: 0 7px;
+    border: 1px solid var(--line2);
+    border-radius: 6px;
     font-size: 13px;
-    line-height: 22px;
+    line-height: 20px;
     font-weight: 500;
     white-space: nowrap;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .pill::before,
+  .ev[data-c]::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--dot);
+  }
   :is(.pill, .ev)[data-c="grey"] {
-    --pc: #56706f;
-    --dot: light-dark(#8f8094, #a898ad);
+    --dot: var(--dot-grey);
   }
   :is(.pill, .ev)[data-c="brown"] {
-    --pc: #8a5a3c;
-    --dot: light-dark(#9a6a48, #d0a07c);
+    --dot: var(--dot-brown);
   }
   :is(.pill, .ev)[data-c="orange"] {
-    --pc: #a65a00;
-    --dot: light-dark(#d26a12, #f8a45f);
+    --dot: var(--dot-orange);
   }
   :is(.pill, .ev)[data-c="yellow"] {
-    --pc: #866b00;
-    --dot: light-dark(#d98a00, #ffc857);
+    --dot: var(--dot-yellow);
   }
   :is(.pill, .ev)[data-c="green"] {
-    --pc: #2a7a43;
-    --dot: light-dark(#23855a, #6fd3a2);
+    --dot: var(--dot-green);
   }
   :is(.pill, .ev)[data-c="blue"] {
-    --pc: #2b63b8;
-    --dot: light-dark(#2f6fd0, #8fb8f5);
+    --dot: var(--dot-blue);
   }
   :is(.pill, .ev)[data-c="purple"] {
-    --pc: #6a4fb3;
-    --dot: light-dark(#7a4fd0, #b297f5);
+    --dot: var(--dot-purple);
   }
   :is(.pill, .ev)[data-c="red"] {
-    --pc: #b8362b;
-    --dot: light-dark(#c23a3a, #f08a8a);
+    --dot: var(--dot-red);
   }
+  /* Only its colour, on the button that changes it. */
   .pill:empty {
-    width: 22px;
-    height: 22px;
-    vertical-align: middle;
+    display: block;
+    border: 0;
     padding: 0;
-    text-align: center;
+  }
+  .pill:empty::before {
+    display: block;
+    width: 12px;
+    height: 12px;
+    margin: 0;
   }
   .dbp {
-    padding: 36px 48px 32px;
     min-height: 100%;
     display: flex;
     flex-direction: column;
   }
-  .tabs {
-    display: flex;
-    align-items: center;
-    margin-top: 16px;
-    border-bottom: 1px solid var(--line);
-    height: 42px;
-    gap: 4px;
+  /* The database's own header: it stays in sight while the rows scroll under it. */
+  #dbbar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
     flex: none;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
   }
-  [role="tablist"] {
+  .dbh {
     display: flex;
-    gap: 20px;
-    height: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 44px;
+    padding: 6px 12px 6px 16px;
   }
-  [role="tab"] {
+  .dbt {
+    flex: 1 1 140px;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 100%;
+  }
+  .dbt .pico {
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    color: var(--muted);
+  }
+  .dbt .pico svg {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.4;
+  }
+  .dbt h1 {
+    min-width: 0;
+    padding-top: 2px; /* Its letters stand high in their line. */
+    font: 600 17px/26px var(--head);
+  }
+  .dbt h1 span {
+    display: block;
+    min-width: 32px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: text;
+  }
+  .dbt h1 span:focus {
+    text-overflow: clip;
+  }
+  .count {
+    flex: none;
+    min-width: 22px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--track);
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 500;
+    text-align: center;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  /* The views, as one switch. */
+  [role="tablist"] {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    margin-right: 4px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--track);
+  }
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
     font-size: 14px;
     font-weight: 500;
     color: var(--muted);
-    position: relative;
     white-space: nowrap;
-    z-index: 0;
   }
-  [role="tab"] svg {
+  .tab svg {
     width: 16px;
     height: 16px;
   }
-  [role="tab"]:hover {
+  .tab:hover {
     color: var(--text);
   }
-  [role="tab"][aria-selected="true"] {
+  .tab[aria-selected="true"] {
+    background: var(--thumb);
     color: var(--text);
-    font-weight: 600;
-  }
-  [role="tab"][aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -1px;
-    height: 2px;
-    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--line2);
   }
   .sp {
     flex: 1;
   }
   .tabs .btn {
-    margin-left: 8px;
+    margin-left: 4px;
     height: 28px;
   }
   .lk {
@@ -1633,7 +2079,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    padding-top: 12px;
+    padding: 16px;
     min-width: 0;
   }
   .scx {
@@ -1655,7 +2101,7 @@
       z-index: 1;
     }
     .tbl :where(tr > :first-child) {
-      background: var(--bg); /* Weakest rule: a look's header, a hovered or open row paint over it. */
+      background: var(--bg); /* Weakest rule: a hovered or open row paints over it. */
     }
   }
   @supports (animation-timeline: scroll()) {
@@ -1677,9 +2123,6 @@
       animation-range: calc(100% - 32px) 100%;
     }
   }
-  .scx.lanes::after {
-    right: -4px; /* Over the 4 px the board has for its rings. */
-  }
   .tbl {
     border-collapse: separate;
     border-spacing: 0;
@@ -1691,12 +2134,8 @@
     padding: 0;
     height: 37px;
     border-bottom: 1px solid var(--line);
-    border-right: 1px solid var(--line);
     font-weight: 400;
     text-align: left;
-  }
-  .tbl tr > :last-child {
-    border-right: 0;
   }
   .tbl th button {
     display: flex;
@@ -1722,7 +2161,7 @@
     outline-offset: -2px;
   }
   .tbl th.over {
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 2px 0 0 var(--ring);
   }
   .tbl .num button {
     justify-content: flex-end;
@@ -1750,6 +2189,7 @@
     font-size: 13px;
     font-weight: 500;
     background: var(--pop);
+    box-shadow: inset 0 0 0 1px var(--ctl);
     opacity: 0;
   }
   .tbl td.nm:hover .btn,
@@ -1809,17 +2249,18 @@
     color: var(--accent);
   }
   .tabs input {
+    flex: 0 1 180px;
     width: 180px;
     min-width: 0;
     height: 28px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--ctl);
     border-radius: 6px;
     background: var(--bg);
     padding: 0 8px;
     font-size: 14px;
   }
   .tabs input:focus {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: -1px;
   }
   .active {
@@ -1827,7 +2268,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 16px;
-    padding-top: 10px;
+    padding: 0 16px 8px 20px;
     font-size: 14px;
     color: var(--muted);
   }
@@ -1837,37 +2278,79 @@
   }
   .board {
     display: grid;
-    grid-template-columns: repeat(4, minmax(168px, 1fr));
-    gap: 16px;
+    /* All lanes share the width while each gets 144px. When they do not fit, --k of them show and 48px of the next
+       one, so that it is clear there are more. */
+    --k: 1;
+    --share: calc((100cqw + 12px) / var(--n) - 12px);
+    --lane-min: min(calc((100cqw - 48px) / var(--k) - 12px), calc(var(--share) + max(0px, 144px - var(--share)) * 1000));
+    grid-template-columns: repeat(var(--n), minmax(var(--lane-min), var(--lane-max)));
+    gap: 12px;
     flex: 1;
     min-height: 300px;
   }
+  @container scx (min-width: 360px) {
+    .board {
+      --k: 2;
+    }
+  }
+  @container scx (min-width: 516px) {
+    .board {
+      --k: 3;
+    }
+  }
+  @container scx (min-width: 672px) {
+    .board {
+      --k: 4;
+    }
+  }
+  @container scx (min-width: 828px) {
+    .board {
+      --k: 5;
+    }
+  }
+  @container scx (min-width: 984px) {
+    .board {
+      --k: 6;
+    }
+  }
   .lane {
-    border-radius: 8px;
+    border-radius: 10px;
+    background: var(--lane);
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 2px 2px 32px;
+    padding: 6px 8px 32px;
     min-width: 0;
   }
   .lane.over {
     background: var(--soft);
-    box-shadow: 0 0 0 4px var(--soft);
   }
   .lane h2 {
     display: flex;
     align-items: center;
     gap: 8px;
     height: 32px;
-    font-size: 13px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
+    padding-left: 4px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .lane h2 .pill {
+    border: 0;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .lane h2 .count {
+    background: var(--press);
+  }
+  .lane h2 .ib {
+    margin-left: auto;
   }
   .card {
     position: relative;
-    border: 1px solid var(--line2);
-    border-radius: 6px;
-    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
     font-size: 14px;
   }
   /* A long lane draws only the cards near the screen. */
@@ -1879,7 +2362,8 @@
     border-color: var(--ctl);
   }
   .card.cur {
-    border-color: var(--accent);
+    border-color: transparent;
+    box-shadow: 0 0 0 2px var(--ring);
   }
   .card.drag {
     opacity: 0.4;
@@ -1906,21 +2390,21 @@
     padding-right: 20px;
   }
   .card .m {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) fit-content(50%); /* Never the whole row: a long second value would hide the first. */
-    gap: 2px 8px;
-    line-height: 22px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
     color: var(--muted);
-    font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
   .card .m > span {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     min-width: 0;
+    max-width: 100%;
   }
-  .card .m > span:nth-child(3) {
-    grid-column: 1 / -1;
+  .card .m > .chip {
+    flex-wrap: nowrap;
   }
   .card .ib {
     position: absolute;
@@ -1957,7 +2441,7 @@
   }
   .cal {
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 10px;
     min-width: 540px;
     flex: 1;
     overflow: hidden;
@@ -2009,7 +2493,7 @@
   }
   .dh .now {
     background: var(--fill);
-    color: #fff;
+    color: var(--on-fill);
     border-radius: 6px;
     font-weight: 600;
   }
@@ -2022,7 +2506,7 @@
   .dh .ib:focus-visible {
     opacity: 1;
   }
-  /* A chip takes its colour from the row's first Select value, painted by each look like a pill. */
+  /* A chip's dot has the colour of the row's first Select value. */
   .ev {
     display: block;
     width: 100%;
@@ -2033,7 +2517,8 @@
     line-height: 22px;
     font-weight: 500;
     text-align: left;
-    background: var(--hover);
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--line2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2049,10 +2534,10 @@
     }
   }
   .ev:hover {
-    box-shadow: inset 0 0 0 1px currentColor;
+    box-shadow: inset 0 0 0 1px var(--ctl);
   }
   .ev.cur {
-    box-shadow: 0 0 0 2px var(--accent);
+    box-shadow: 0 0 0 2px var(--ring);
   }
   /* A formula's result. The mark says that linked rows were empty; its words are in the field's name and title. */
   .wrong {
@@ -2090,10 +2575,6 @@
     font-size: 13px;
     color: var(--muted);
   }
-  /* A long message gets a line of its own, so that it does not take the room of the value beside it. */
-  .card .m > span:has(> .wrong) {
-    grid-column: 1 / -1;
-  }
   .card .m .cut svg {
     display: inline;
     margin-left: 4px;
@@ -2129,7 +2610,7 @@
     max-height: 154px;
     margin: 4px 4px 0;
     padding: 6px 8px;
-    border: 1px solid var(--line2);
+    border: 1px solid var(--ctl);
     border-radius: 6px;
     background: var(--bg);
     font-size: 14px;
@@ -2138,7 +2619,7 @@
     overflow-wrap: anywhere;
   }
   .pop.fx textarea:focus {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: -1px;
   }
   .pop.fx textarea[aria-invalid="true"] {
@@ -2224,7 +2705,7 @@
     background: var(--hover);
   }
   .choices input:focus {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
   .choices .new {
@@ -2232,14 +2713,16 @@
     border-radius: 6px;
     padding: 0 8px;
   }
+  /* No frame: a row's details sit on the ground beside the page, which keeps room for its own header. */
+  #col:has(+ #panel) {
+    min-width: 320px;
+  }
   #panel {
     width: 45%;
-    flex: none;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    border-left: 1px solid var(--line);
-    background: var(--bg);
+    padding-top: 8px;
     transition:
       transform 170ms var(--ease),
       opacity 170ms var(--ease);
@@ -2249,17 +2732,30 @@
     }
   }
   #panel .bar {
-    padding: 0 12px;
+    padding: 0 12px 0 4px;
+    border: 0;
   }
   #panel .scroll {
     flex: 1;
     overflow: auto;
   }
   #panel .page {
-    padding: 20px 32px 0 60px;
+    padding: 12px 24px 0 56px;
   }
   #panel h1 {
     font-size: 28px;
+  }
+  /* A name on the left, its value on the right. */
+  #panel .props :is(.cell, .note) {
+    justify-content: flex-end;
+    text-align: right;
+  }
+  #panel .props .url .ib {
+    right: auto;
+    left: 4px;
+  }
+  #panel .props .url :is(input, .lnk) {
+    padding-right: 8px;
   }
   #panel .bar .n {
     color: var(--muted);
@@ -2267,29 +2763,22 @@
     margin-left: 4px;
     font-variant-numeric: tabular-nums;
   }
-  /* A bar too narrow for the labels (a side panel open) shows the views as icons; the name stays for screen readers and as the tooltip. */
+  /* Too narrow for the labels (a side panel open, a small window): the views show as icons, New as its plus. The names stay
+     for screen readers and as tooltips. */
   #dbbar {
     container: dbbar / inline-size;
   }
   .tabs .btn.pri svg {
     display: none;
   }
-  @container dbbar (max-width: 430px) {
-    /* Room for Board's and Calendar's extra button too: tighter tab pills, New as its plus. */
-    [role="tablist"] {
-      gap: 12px;
-    }
-    #dbbar [role="tab"]::after {
-      inset: 6px -6px;
-    }
+  @container dbbar (max-width: 700px) {
     .tabs .btn.pri {
-      margin-left: 4px;
       padding: 0 6px;
     }
     .tabs .btn.pri svg {
       display: block;
     }
-    :is([role="tab"], .tabs .btn.pri) span {
+    :is(.tab, .tabs .btn.pri) span {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -2298,297 +2787,28 @@
       white-space: nowrap;
     }
   }
-
-  /* ===== looks: paint only. Nothing here may move or resize a box. ===== */
-
-  /* ---------- teal: tinted sidebar, solid selected row, coloured icon tiles, round ---------- */
-  [data-look="teal"] {
-    #side {
-      border-color: transparent;
-    }
-    #find {
-      background: light-dark(#fff, #0f1c1e);
-    }
-    .foot {
-      border-color: light-dark(#b9d8d5, #2a4a4b);
-    }
-    .row.cur {
-      background: var(--fill);
-      color: #fff;
-    }
-    .row.cur :is(.arr, .ib) {
-      color: #fff;
-    }
-    .row.cur :focus-visible {
-      outline-color: #fff;
-      outline-offset: -3px;
-    }
-    :is(.btn, .ib, .row, .row .go, #find, .foot button, .plink) {
-      border-radius: 15px;
-    }
-    .mi {
-      border-radius: 10px;
-    }
-    :is(.pop, .callout) {
-      border-radius: 14px;
-    }
-    .dialog {
-      border-radius: 18px;
-    }
-    :is(.row .go, .pico, .plink, .rs, #tl li, .icons button) > svg {
-      color: #fff;
-      background: var(--tile, #4d6b86);
-      padding: 2px;
-      border-radius: 5px;
-      stroke-width: 1.7;
-    }
-    .pico > svg {
-      padding: 7px;
-      border-radius: 12px;
-      stroke-width: 1.5;
-    }
-    svg[data-n="sun"] {
-      --tile: #b26200;
-    }
-    svg[data-n="book"] {
-      --tile: #c2472e;
-    }
-    svg:is([data-n="list"], [data-n="home"]) {
-      --tile: #2e7d46;
-    }
-    svg[data-n="box"] {
-      --tile: #8a5a3c;
-    }
-    svg:is([data-n="table"], [data-n="person"]) {
-      --tile: #2b63b8;
-    }
-    svg[data-n="truck"] {
-      --tile: #6a4fb3;
-    }
-    svg:is([data-n="mark"], [data-n="cal"]) {
-      --tile: #b83270;
-    }
-    .btn.pri {
-      background: light-dark(#c2412a, #c94a32);
-    }
-    .btn.pri:hover {
-      background: light-dark(#a53421, #b23e28);
-      --fill2: light-dark(#a53421, #b23e28); /* Its lift shadow takes the button's own colour. */
-    }
-    .ib.on.star {
-      color: light-dark(#c2412a, #ff9c85);
-    }
-    #toast button {
-      color: light-dark(#6fd6cc, #0b6e69);
-    }
-    [role="tab"][aria-selected="true"] {
-      color: #fff;
-    }
-    /* Every tab has the pill; a hover tints it, the selected one fills it. */
-    [role="tab"]::after {
-      content: "";
-      position: absolute;
-      inset: 6px -10px;
-      height: auto;
-      border-radius: 15px;
-      z-index: -1;
-      transition: background-color 130ms var(--ease);
-    }
-    [role="tab"]:hover::after {
-      background: var(--hover);
-    }
-    [role="tab"][aria-selected="true"]::after {
-      background: var(--fill);
+  /* Not even room for both: the title on one line, the rest under it. */
+  @container dbbar (max-width: 440px) {
+    .dbt {
+      flex-basis: 100%;
     }
     .tabs {
-      border-color: transparent;
+      flex: 1;
+      flex-wrap: wrap;
     }
-    .tbl :is(th, td) {
-      border-right-color: transparent;
+    .tabs input {
+      order: 1;
+      flex: 1 0 100%;
     }
-    .tbl th {
-      background: var(--box);
-      border-bottom-color: transparent;
-    }
-    .tbl th:first-child {
-      border-radius: 12px 0 0 12px;
-    }
-    .tbl th:last-child {
-      border-radius: 0 12px 12px 0;
-    }
-    .tbl th button {
-      border-radius: 12px;
-    }
-    .pill {
-      border-radius: 11px;
-      color: #fff;
-      font-weight: 600;
-      background: var(--pc);
-    }
-    .ev[data-c] {
-      color: #fff;
-      background: var(--pc);
-    }
-    .lane {
-      background: var(--box);
-      border-radius: 16px;
-      box-shadow: 0 0 0 6px var(--box);
-    }
-    .lane.over {
-      background: var(--soft);
-      box-shadow: 0 0 0 6px var(--soft);
-    }
-    .card {
-      border-color: transparent;
-      border-radius: 12px;
-      background: light-dark(#fff, #0f1c1e);
-      box-shadow: 0 1px 2px rgb(0 50 48 / 0.14);
-    }
-    .card.cur {
-      border-color: var(--accent);
-    }
-    .cal {
-      border-radius: 14px;
-    }
-    .dh .now {
-      border-radius: 12px;
-    }
-  }
-
-  /* ---------- plum: dark plum sidebar, serif titles, two-tone icons ---------- */
-  [data-look="plum"] {
-    #side {
-      color-scheme: dark;
-      background: var(--plumside);
-      border-color: transparent;
-      color: var(--text);
-      --muted: #cdb9d2;
-      --text: #fbf4fc;
-      --accent: #ffc857;
-      --bg: #2b1530;
-    }
-    .row.cur {
-      background: #8f3c8c; /* Plum's fill on a dark ground; the sidebar is dark in both schemes. */
-      --muted: var(--text); /* #cdb9d2 is ~3.6:1 on this fill; everything muted in the row reads at full strength. */
-    }
-    #find {
-      background: rgb(255 255 255 / 0.09);
-    }
-    .foot {
-      border-color: rgb(255 255 255 / 0.13);
-    }
-    svg:is(
-        [data-n="doc"],
-        [data-n="sun"],
-        [data-n="book"],
-        [data-n="box"],
-        [data-n="table"],
-        [data-n="truck"],
-        [data-n="mark"],
-        [data-n="pencil"],
-        [data-n="cal"],
-        [data-n="person"],
-        [data-n="home"],
-        [data-n="folder"],
-        [data-n="trash"],
-        [data-n="info"],
-        [data-n="image"],
-        [data-n="board"],
-        [data-n="status"]
-      )
-      :is(path, rect, circle):not(.f) {
-      fill: color-mix(in srgb, currentColor 26%, transparent);
-    }
-    :is(.page, .dbp, .welcome) h1 {
-      color: light-dark(#3b1f42, #f7e9f8);
-      font-weight: 600;
-    }
-    .tiptap :is(h2, h3, h4) {
-      color: light-dark(#5b2460, #e9c3e8);
-    }
-    :is(.btn, .ib, .row, .row .go, #find, .foot button, .plink, .mi) {
-      border-radius: 8px;
-    }
-    .callout {
-      border-radius: 10px;
-      background: light-dark(#fff3d6, #3b2e17);
-    }
-    .callout svg {
-      color: light-dark(#8a5a00, #ffc857);
-    }
-    .ib.on.star {
-      color: light-dark(#c27c00, #ffc857);
-    }
-    #toast button {
-      color: light-dark(#e3a3df, #7c2d7a);
-    }
-    [role="tab"][aria-selected="true"] {
-      color: light-dark(#632262, #f6d4f4);
-    }
-    [role="tab"]::after {
-      content: "";
-      position: absolute;
-      inset: 6px -8px;
-      height: auto;
-      border-radius: 8px;
-      z-index: -1;
-      transition: background-color 130ms var(--ease);
-    }
-    [role="tab"]:hover::after {
-      background: var(--hover);
-    }
-    [role="tab"][aria-selected="true"]::after {
-      background: var(--soft);
-    }
-    .tbl :is(th, td) {
-      border-right-color: transparent;
-    }
-    .tbl th {
-      border-bottom-color: light-dark(#b99cbd, #6b5271);
-    }
-    .pill {
-      background: none;
-      box-shadow: inset 0 0 0 1px var(--line2);
-      color: var(--text);
-      border-radius: 11px;
-    }
-    .pill::before {
-      content: "";
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      margin-right: 6px;
-      background: var(--dot);
-    }
-    .pill:empty::before {
-      margin: 0;
-    }
-    .ev[data-c] {
-      background: none;
-      box-shadow: inset 0 0 0 1px var(--line2);
-    }
-    .ev[data-c].cur {
-      box-shadow: 0 0 0 2px var(--accent);
-    }
-    .ev[data-c]::before {
-      content: "";
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      margin-right: 6px;
-      background: var(--dot);
-    }
-    .card {
-      border-radius: 10px;
+    [role="tablist"] {
+      margin-right: auto;
     }
   }
 
   /* Nothing moves when the keyboard asked for it, or when the Mac is set to less motion.
      Everything that moves is named here, by class or id. With `*` or a tag such as `button`, the first key after a
      click works out the style of every cell again, which takes over 100 ms in a table of 2,000 rows. */
-  [data-keys] :is(.btn, .ib, .mi, .fb, #find, .row, .row .go, .row .arr svg, .pop, #panel, #toast) {
+  [data-keys] :is(.btn, .ib, .mi, .sb, .fold, .fold svg, .row, .row .go, .row .arr svg, .tab, .pop, #panel, #toast) {
     transition: none !important;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -2598,15 +2818,6 @@
       transition: none !important;
     }
   }
-}
-/* The sidebar switches to dark colours. As a typed property, its background keeps the colour worked out here. */
-@property --plumside {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #3b1f42;
-}
-body {
-  --plumside: light-dark(#3b1f42, #271a2b);
 }
 @keyframes fade-in {
   from {

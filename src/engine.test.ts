@@ -9,6 +9,7 @@ import { Api, type Page, clientProtocol, makeBridge, makeClient, serverProtocol 
 import { type Host, handlers } from "./engine.ts";
 import { ancestorsOf, childrenOf, insideOf, isAlive } from "./pages.ts";
 import { EMPTY_DOC, findIn } from "./text.ts";
+import { PLAIN } from "./theme.ts";
 
 type Client = RpcClient.FromGroup<typeof Api, any>;
 
@@ -57,6 +58,7 @@ const session = <A, E>(
         confirmDiscard: async () => true,
         openExternal: () => true,
         setTitle: () => {},
+        setBackdrop: () => false,
         nextCommand: Effect.never,
         closeRequested: () => Bun.sleep(20),
         closeSeen: () => {},
@@ -79,7 +81,7 @@ const note = (text: string) =>
   JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const doc = note('नमस्ते दुनिया, क्षत्रिय   "quotes" </script> 😀');
 const open = (client: Client) => client.chooseFolder({ unsaved: null });
-const initial = { look: "teal", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
+const initial = { look: PLAIN, accent: "graphite", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
 
 /** A fresh notebook with its one page, inside a running session. */
 const withNotebook = <A, E>(
@@ -196,7 +198,7 @@ test("a missing notebook shows the picker and is not recreated", async () => {
 
   const state = await session(root, null, (client) =>
     // Changing a setting meanwhile must not make it forget the folder.
-    Effect.tap(client.load(), () => client.saveSettings({ ...initial, look: "plum" })),
+    Effect.tap(client.load(), () => client.saveSettings({ ...initial, theme: "dark" })),
   );
   expect(state.folder).toBeNull();
   expect(state.notice).toContain(folder);
@@ -210,20 +212,37 @@ test("settings are remembered, and old or damaged files still work", async () =>
   const folder = join(root, "notebook");
   const file = join(root, "support", "settings.json");
   await session(root, folder, open);
-  const changed = { look: "plum", theme: "dark", sidebarWidth: 300, sidebarOpen: false, lastPage: "x" } as const;
+  const look = { mode: "dark", colours: ["#e5484d", "#0090ff"], strength: 60, grain: 20 } as const;
+  const changed = { look, accent: "teal", theme: "dark", sidebarWidth: 300, sidebarOpen: false, lastPage: "x" } as const;
 
   for (const [text, settings] of [
     [JSON.stringify({ folder }), initial],
-    [JSON.stringify({ folder, look: "yellow", theme: 3, sidebarWidth: 9999, lastPage: {} }), { ...initial, sidebarWidth: 380 }],
+    [JSON.stringify({ folder, look: "yellow", accent: "gold", theme: 3, sidebarWidth: 9999, lastPage: {} }), { ...initial, sidebarWidth: 380 }],
     [JSON.stringify({ folder, ...changed }), changed],
+    [JSON.stringify({ folder, ...changed, look: "grey" }), { ...changed, look: PLAIN }], // Looks of the first versions.
+    [JSON.stringify({ folder, ...changed, look: "teal" }), { ...changed, look: PLAIN }],
+    [JSON.stringify({ folder, ...changed, look: null }), { ...changed, look: PLAIN }],
+    // Each part of a look falls back alone.
+    [JSON.stringify({ folder, ...changed, look: { ...look, mode: "sepia", strength: "60" } }), { ...changed, look: { ...look, mode: "auto", strength: 0 } }],
+    [JSON.stringify({ folder, ...changed, look: { ...look, strength: 1e9, grain: -3 } }), { ...changed, look: { ...look, strength: 100, grain: 0 } }],
+    [JSON.stringify({ folder, ...changed, look: { ...look, colours: ["red;}", "#E5484D", 7, ...look.colours, "#000000", "#ffffff"] } }), { ...changed, look: { ...look, colours: [...look.colours, "#000000"] } }],
+    [JSON.stringify({ folder, ...changed, look: { ...look, colours: "#000000" } }), { ...changed, look: { ...look, colours: PLAIN.colours } }],
   ] as const) {
     writeFileSync(file, text);
     const state = await session(root, null, (client) => client.load());
     expect([state.folder, state.settings]).toEqual([folder, settings]);
   }
-  await session(root, null, (client) => client.saveSettings({ ...changed, look: "teal" }));
+  await session(root, null, (client) => client.saveSettings({ ...changed, theme: "light" }));
   const state = await session(root, null, (client) => client.load());
-  expect([state.folder, state.settings]).toEqual([folder, { ...changed, look: "teal" }]);
+  expect([state.folder, state.settings]).toEqual([folder, { ...changed, theme: "light" }]);
+
+  // Nor can the page save what would end up in a stylesheet.
+  for (const wrong of [{ colours: ["red"] }, { colours: [] }, { colours: Array(4).fill("#000000") }, { strength: 101 }, { grain: Number.NaN }])
+    await session(root, null, (client) => client.saveSettings({ ...changed, look: { ...look, ...wrong } })).then(
+      () => expect.unreachable(),
+      () => {},
+    );
+  expect((await session(root, null, (client) => client.load())).settings).toEqual({ ...changed, theme: "light" });
 
   for (const text of ["", "null", "{", "[]"]) {
     writeFileSync(file, text);

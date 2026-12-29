@@ -152,11 +152,11 @@ function RowPanel({ row, database, open, inert }: { row: Page; database: Page; o
   };
   return (
     <aside id="panel" aria-label="Row details" inert={inert}>
-      <div className="bar">
-        <IconButton icon="x" label="Close" onClick={() => openPage(database.id)} />
-        <IconButton icon="full" label="Open as full page" onClick={() => openPage(row.id)} />
-        <IconButton icon="up" label="Previous row" disabled={at <= 0} onClick={() => step(-1)} />
-        <IconButton icon="down" label="Next row" disabled={at < 0 || at >= rows.length - 1} onClick={() => step(1)} />
+      <div className="bar electrobun-webkit-app-region-drag">
+        <IconButton icon="x" label="Close" className={NO_DRAG} onClick={() => openPage(database.id)} />
+        <IconButton icon="full" label="Open as full page" className={NO_DRAG} onClick={() => openPage(row.id)} />
+        <IconButton icon="up" label="Previous row" className={NO_DRAG} disabled={at <= 0} onClick={() => step(-1)} />
+        <IconButton icon="down" label="Next row" className={NO_DRAG} disabled={at < 0 || at >= rows.length - 1} onClick={() => step(1)} />
         {at >= 0 && (
           <span className="n">
             {at + 1} of {rows.length}
@@ -191,16 +191,18 @@ function Bar({ page }: { page: Page | null }) {
           <ol>
             {path.map((each) => (
               <li key={each.id}>
-                <button type="button" className={cn("cut", NO_DRAG)} onClick={() => openPage(each.id)}>
-                  {titleOf(each)}
+                <button type="button" className={cn("c", NO_DRAG)} title={titleOf(each)} onClick={() => openPage(each.id)}>
+                  <Icon name={each.icon} />
+                  <span className="cut">{titleOf(each)}</span>
                 </button>
-                <span className="sl" aria-hidden="true">
-                  /
-                </span>
+                <Icon name="right" className="sl" />
               </li>
             ))}
             <li aria-current="page">
-              <span className="c cut">{titleOf(page)}</span>
+              <span className="c" title={titleOf(page)}>
+                <Icon name={page.icon} />
+                <span className="cut">{titleOf(page)}</span>
+              </span>
             </li>
           </ol>
         )}

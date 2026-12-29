@@ -5,7 +5,7 @@ Daftar ships with software made by other people. Their licences are below.
 - Bun 1.4.4 (runtime inside the app)
 - Electrobun 2.0.8 (app shell, launcher, native libraries)
 - 131 npm packages bundled into the app's JavaScript
-- Fonts (Baloo 2, Halant, Hind, Mukta): SIL Open Font License 1.1, full text in `font-licenses.txt` next to the app's web files.
+- Fonts (Baloo 2, Mukta): SIL Open Font License 1.1, full text in `font-licenses.txt` next to the app's web files.
 
 ---
 

@@ -2,10 +2,28 @@ import { Effect, Layer, Queue, Schema } from "effect";
 import { Rpc, RpcClient, RpcGroup, RpcServer } from "effect/rpc";
 import { RequestId } from "effect/rpc/RpcMessage";
 import type * as RpcMessage from "effect/rpc/RpcMessage";
+import { ACCENTS, HEX, MODES } from "./theme.ts";
+
+const Percent = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 }));
+/** The window's own colours: a gradient of one to three over a light or dark ground. Strength 0 is the plain grey. */
+export const Look = Schema.Struct({
+  mode: Schema.Literals(MODES),
+  colours: Schema.Array(Schema.String.check(Schema.isPattern(HEX))).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+  strength: Percent,
+  grain: Percent,
+});
+export type Look = typeof Look.Type;
+export type Accent = (typeof ACCENTS)[number];
+/** What shows behind the window: nothing, or the blurred desktop, made for light or for dark colours over it. */
+export const Backdrop = Schema.Literals(["none", "light", "dark"]);
+export type Backdrop = typeof Backdrop.Type;
 
 /** What the app remembers on this Mac. It is not part of the notebook. */
 export const Settings = Schema.Struct({
-  look: Schema.Literals(["teal", "plum"]),
+  look: Look,
+  /** For links, the focus, main buttons and what is on. */
+  accent: Schema.Literals(ACCENTS),
+  /** Light or dark, for the whole app. A look can choose otherwise for the sidebar. */
   theme: Schema.Literals(["system", "light", "dark"]),
   sidebarWidth: Schema.Finite,
   sidebarOpen: Schema.Boolean,
@@ -180,6 +198,9 @@ export const Api = RpcGroup.make(
   Rpc.make("openLink", { payload: { url: Schema.String }, error: EngineError }),
   /** The window's own title, which the Mac shows in the Window menu and Mission Control. */
   Rpc.make("setTitle", { payload: { title: Schema.String } }),
+
+  /** Only on a Mac: false when the window stays solid. */
+  Rpc.make("setBackdrop", { payload: { backdrop: Backdrop }, success: Schema.Boolean }),
 
   // Stays pending until the user picks a menu item.
   Rpc.make("nextCommand", { success: Command }),

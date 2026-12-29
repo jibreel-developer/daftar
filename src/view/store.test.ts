@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import type { Cell, Column, Page, Workspace } from "../api.ts";
+import type { Cell, Column, Page, Settings, Workspace } from "../api.ts";
 import { columnOf } from "../links.ts";
 import { newSchema, readProps, readSchema, withCell, withLink, writeProps, writeSchema } from "../pages.ts";
 import { EMPTY_DOC } from "../text.ts";
+import { PLAIN } from "../theme.ts";
 import "./editor/schema.ts"; // Before the stand-in below, which the editor would take for a real window.
 
 // The store runs in the window. This is the little of it that it needs.
@@ -22,10 +23,12 @@ const page = (id: string, title = id): Page => ({
 });
 let pages: Page[] = [];
 let log: string[] = [];
-const fail = { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 };
+const fail = { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveSettings: false };
+let onDisk: Settings;
+let saves = 0;
 let close = Promise.withResolvers<void>();
 let command = Promise.withResolvers<string>();
-const settings = { look: "teal", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
+const settings = { look: PLAIN, accent: "graphite", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null } as const;
 
 const engine = {
   load: async (): Promise<Workspace> => ({ folder: "/notes", pages, settings, notice: null }),
@@ -64,7 +67,12 @@ const engine = {
     await Bun.sleep(20);
     return { folder: "/copy", pages, settings, notice: null };
   },
-  saveSettings: async () => {},
+  saveSettings: async (next: Settings) => {
+    await Bun.sleep(5);
+    if (fail.saveSettings) throw new Error("disk full");
+    onDisk = next;
+    saves++;
+  },
   closeRequested: () => close.promise,
   closeSeen: async () => void log.push("seen"),
   flushed: async ({ error }: { error: string | null }) => {
@@ -91,7 +99,7 @@ let started = false;
 beforeEach(async () => {
   pages = [page("a"), page("b"), page("odd")];
   log = [];
-  Object.assign(fail, { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0 });
+  Object.assign(fail, { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveSettings: false });
   if (!started) {
     started = true;
     store.start();
@@ -463,4 +471,41 @@ test("hiding the other side of a link says where to show it again, and Undo give
   expect(store.getState().toast!.undo).toBeFunction();
   await store.changeFolder();
   expect(store.getState().toast).toBeNull();
+});
+
+test("a theme is saved once when its panel closes, with any other setting, or on quitting, which hears when that fails", async () => {
+  await store.changeSettings({ lastPage: "a" });
+  const tried = (strength: number) => store.tryTheme({ look: { ...PLAIN, strength } });
+  saves = 0;
+  for (const strength of [10, 20, 30]) tried(strength);
+  await Bun.sleep(10);
+  expect(saves).toBe(0); // Not at every move.
+  await store.keepTheme();
+  await store.keepTheme();
+  expect([saves, onDisk.look.strength]).toEqual([1, 30]);
+
+  tried(40);
+  await store.changeSettings({ sidebarWidth: 300 });
+  await store.keepTheme();
+  expect([saves, onDisk.look.strength, onDisk.sidebarWidth]).toEqual([2, 40, 300]);
+
+  tried(50);
+  const saving = store.changeSettings({ sidebarWidth: 310 });
+  tried(60); // While the one before is being saved.
+  await saving;
+  await store.keepTheme();
+  expect(onDisk.look.strength).toBe(60);
+
+  log = [];
+  tried(70);
+  fail.saveSettings = true;
+  close.resolve();
+  await until(() => log.length === 2);
+  expect(log).toEqual(["seen", "flushed disk full"]);
+  await Bun.sleep(20);
+  fail.saveSettings = false;
+  log = [];
+  close.resolve(); // The user kept editing, and quits again.
+  await until(() => log.length === 2);
+  expect([log, onDisk.look.strength]).toEqual([["seen", "flushed null"], 70]);
 });
