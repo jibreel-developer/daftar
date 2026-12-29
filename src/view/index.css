@@ -2188,6 +2188,7 @@
   .pill,
   .chip {
     display: inline-block;
+    vertical-align: top; /* Cut text stands on its lower edge, which left room under it and set it too high. */
     padding: 0 7px;
     border: 1px solid var(--line2);
     border-radius: 6px;
