@@ -53,7 +53,7 @@ const focusTitleOf = (row: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`#db tr[data-row="${row}"] td.nm input`)?.focus());
 const focusSoon = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
-/** A database: icon, title, tabs and the current tab. `icon` is the page's icon picker. */
+/** A database: a header with its icon, title and views, and the current view. `icon` is the page's icon picker. */
 export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   const schema = schemaOf(page);
   const pages = useStore((state) => state.pages);
@@ -77,9 +77,15 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   if (!readable)
     return (
       <div className="dbp">
-        {icon}
-        <DbTitle page={page} />
-        <p role="alert" className="mt-5">
+        <div id="dbbar">
+          <div className="dbh">
+            <div className="dbt">
+              {icon}
+              <DbTitle page={page} />
+            </div>
+          </div>
+        </div>
+        <p role="alert" className="p-4">
           Daftar cannot show this database, so it was left unchanged.
         </p>
       </div>
@@ -101,73 +107,81 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   };
   return (
     <div className="dbp">
-      {icon}
-      <DbTitle page={page} />
       <div id="dbbar">
-        <div className="tabs">
-          <div
-            role="tablist"
-            aria-label="Views"
-            onKeyDown={(event) => {
-              const at = VIEWS.findIndex(([each]) => each === view);
-              const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: VIEWS.length - 1 }[event.key];
-              if (to === undefined) return;
-              event.preventDefault();
-              choose(VIEWS[(to + VIEWS.length) % VIEWS.length]![0]);
-            }}
-          >
-            {VIEWS.map(([each, label, icon]) => (
-              <button
-                key={each}
-                type="button"
-                role="tab"
-                id={`tab-${each}`}
-                title={label}
-                aria-controls="db"
-                aria-selected={view === each}
-                tabIndex={view === each ? 0 : -1}
-                onClick={() => choose(each)}
-              >
-                <Icon name={icon} />
-                <span>{label}</span>
-              </button>
-            ))}
+        <div className="dbh">
+          <div className="dbt">
+            {icon}
+            <DbTitle page={page} />
+            <span className="count" title="Rows">
+              {rows.length}
+              <span className="sr-only">{rows.length === 1 ? " row" : " rows"}</span>
+            </span>
           </div>
-          {view !== "table" && <ByMenu database={page.id} schema={schema} view={view} />}
-          <span className="sp" />
-          {query !== null && (
-            <input
-              id="db-q"
-              aria-label="Search rows"
-              placeholder="Search rows"
-              spellCheck={false}
-              autoFocus
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              onBlur={(event) => {
-                if (!event.currentTarget.value) setQuery(null);
-              }}
+          <div className="tabs">
+            <div
+              role="tablist"
+              aria-label="Views"
               onKeyDown={(event) => {
-                if (isIme(event.nativeEvent) || event.key !== "Escape") return;
+                const at = VIEWS.findIndex(([each]) => each === view);
+                const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: VIEWS.length - 1 }[event.key];
+                if (to === undefined) return;
                 event.preventDefault();
-                event.stopPropagation();
-                setQuery(null);
-                focusSoon("#db-s");
+                choose(VIEWS[(to + VIEWS.length) % VIEWS.length]![0]);
               }}
-            />
-          )}
-          <FilterButton database={page.id} schema={schema} view={view} on={filters.length > 0} />
-          {view !== "calendar" && <SortMenu database={page.id} schema={schema} view={view} />}
-          {query === null && <IconButton id="db-s" icon="search" label="Search rows" onClick={() => setQuery("")} />}
-          <button
-            type="button"
-            className="btn pri"
-            title="New"
-            onClick={() => void add(true)}
-          >
-            <Icon name="plus" />
-            <span>New</span>
-          </button>
+            >
+              {VIEWS.map(([each, label, icon]) => (
+                <button
+                  key={each}
+                  type="button"
+                  role="tab"
+                  className="tab"
+                  id={`tab-${each}`}
+                  title={label}
+                  aria-controls="db"
+                  aria-selected={view === each}
+                  tabIndex={view === each ? 0 : -1}
+                  onClick={() => choose(each)}
+                >
+                  <Icon name={icon} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            {view !== "table" && <ByMenu database={page.id} schema={schema} view={view} />}
+            {query !== null && (
+              <input
+                id="db-q"
+                aria-label="Search rows"
+                placeholder="Search rows"
+                spellCheck={false}
+                autoFocus
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                onBlur={(event) => {
+                  if (!event.currentTarget.value) setQuery(null);
+                }}
+                onKeyDown={(event) => {
+                  if (isIme(event.nativeEvent) || event.key !== "Escape") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setQuery(null);
+                  focusSoon("#db-s");
+                }}
+              />
+            )}
+            <FilterButton database={page.id} schema={schema} view={view} on={filters.length > 0} />
+            {view !== "calendar" && <SortMenu database={page.id} schema={schema} view={view} />}
+            {query === null && <IconButton id="db-s" icon="search" label="Search rows" onClick={() => setQuery("")} />}
+            <button
+              type="button"
+              className="btn pri"
+              title="New"
+              onClick={() => void add(true)}
+            >
+              <Icon name="plus" />
+              <span>New</span>
+            </button>
+          </div>
         </div>
         {(filters.length > 0 || sorted) && (
           <div className="active">
@@ -222,7 +236,7 @@ function ByMenu({ database, schema, view }: { database: string; schema: Database
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton icon={view === "board" ? "status" : "cal"} label={`${what}: ${chosen?.name || "none"}`} className="ml-2" />
+        <IconButton icon={view === "board" ? "status" : "cal"} label={`${what}: ${chosen?.name || "none"}`} />
       </DropdownMenuTrigger>
       <DropdownMenuContent aria-label={what}>
         <DropdownMenuLabel>{what}</DropdownMenuLabel>
@@ -390,6 +404,7 @@ function DbTitle({ page }: { page: Page }) {
         ref={own}
         role="textbox"
         aria-label="Page title"
+        title={page.title}
         data-ph="Untitled"
         spellCheck={false}
         contentEditable={locked ? false : "plaintext-only"}

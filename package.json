@@ -34,8 +34,6 @@
   },
   "devDependencies": {
     "@fontsource/baloo-2": "^5.3.1",
-    "@fontsource/halant": "^5.3.1",
-    "@fontsource/hind": "^5.3.1",
     "@fontsource/mukta": "^5.3.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/bun": "1.4.5",

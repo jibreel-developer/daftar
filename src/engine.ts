@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { Effect, ScopedRef } from "effect";
-import { Api, type Command, type Workspace } from "./api.ts";
+import { Api, type Backdrop, type Command, type Workspace } from "./api.ts";
 import { databaseIn, explain, type Notebook, openNotebook, orEngineError } from "./notebook.ts";
 import { readSettings, type Stored, writeSettings } from "./settings.ts";
 import { letters } from "./text.ts";
@@ -11,6 +11,7 @@ export type Host = {
   confirmDiscard: (reason: string) => Promise<boolean>;
   openExternal: (url: string) => boolean;
   setTitle: (title: string) => void;
+  setBackdrop: (backdrop: Backdrop) => boolean;
   nextCommand: Effect.Effect<Command>;
   closeRequested: () => Promise<void>;
   closeSeen: () => void;
@@ -146,6 +147,7 @@ export const handlers = (host: Host) =>
             catch: (error) => error,
           }).pipe(orEngineError("Cannot open the link")),
         setTitle: ({ title }) => Effect.sync(() => host.setTitle(windowTitle(title))),
+        setBackdrop: ({ backdrop }) => Effect.sync(() => host.setBackdrop(backdrop)),
         nextCommand: () => host.nextCommand,
         closeRequested: () => Effect.promise(host.closeRequested),
         closeSeen: () => Effect.sync(host.closeSeen),

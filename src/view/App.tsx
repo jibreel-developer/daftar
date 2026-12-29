@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { themeTokens } from "../theme.ts";
+import { cn } from "./cn.ts";
 import { LinkPicker } from "./database/Links.tsx";
 import { Icon } from "./icons.tsx";
 import { isMac } from "./keys.ts";
@@ -6,7 +8,8 @@ import { PagePicker } from "./PagePicker.tsx";
 import { PageView } from "./PageView.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
-import { changeFolder, focusBehind, set, sendWindowTitle, sidebarShown, toggleSidebar, useStore, pageTitleOf } from "./store.ts";
+import { changeFolder, focusBehind, isDark, isSidebarDark, set, sendWindowTitle, showBackdrop, sidebarShown, toggleSidebar, useStore, pageTitleOf } from "./store.ts";
+import { ThemePanel } from "./ThemePanel.tsx";
 import { title } from "./Title.tsx";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { Button } from "./ui/button.tsx";
@@ -20,7 +23,6 @@ const skipToPage = () => {
 export function App() {
   const ready = useStore((state) => state.ready);
   const folder = useStore((state) => state.folder);
-  const { look, theme } = useStore((state) => state.settings);
   const sidebar = useStore(sidebarShown);
   const narrow = useStore((state) => state.narrow);
   const dialog = useStore((state) => state.dialog);
@@ -31,10 +33,7 @@ export function App() {
     return () => clearTimeout(timer);
   }, [pageTitle]);
 
-  useLayoutEffect(() => {
-    document.documentElement.dataset.look = look;
-    document.documentElement.dataset.theme = theme;
-  }, [look, theme]);
+  useTheme();
 
   const over = folder !== null && sidebar && narrow;
   const wasOver = useRef(false);
@@ -45,24 +44,56 @@ export function App() {
   }, [over]);
 
   if (!ready) return null;
-  if (!folder) return <Welcome />;
+  const edge = <div id="edge" className="electrobun-webkit-app-region-drag" />;
+  if (!folder)
+    return (
+      <>
+        {edge}
+        <Welcome />
+      </>
+    );
   return (
     <>
+      {edge}
       {!over && (
         <button type="button" id="skip" onClick={skipToPage}>
           Skip to page
         </button>
       )}
       {sidebar && <Sidebar key={folder} />}
-      {over && <div id="scrim" onClick={() => toggleSidebar(false)} />}
+      {over && <div id="scrim" className={cn(dialog === "theme" && "clear")} onClick={() => toggleSidebar(false)} />}
       <PageView inert={over} />
       {dialog === "search" && <SearchDialog />}
       {dialog === "trash" && <TrashDialog />}
+      {dialog === "theme" && sidebar && <ThemePanel />}
       <PagePicker />
       <LinkPicker />
       <Toast />
     </>
   );
+}
+
+/** Gives the page the custom properties of the chosen theme. */
+function useTheme() {
+  const { look, accent, theme } = useStore((state) => state.settings);
+  const glass = useStore((state) => state.glass);
+  const dark = useStore(isDark);
+  const groundDark = useStore(isSidebarDark);
+  useLayoutEffect(() => void (document.documentElement.dataset.theme = theme), [theme]);
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    const tokens = Object.entries(themeTokens(look, accent, dark, glass));
+    for (const [name, value] of tokens) style.setProperty(name, value);
+    return () => tokens.forEach(([name]) => style.removeProperty(name));
+  }, [look, accent, dark, glass]);
+
+  const backdrop = look.strength === 0 ? "none" : groundDark ? "dark" : "light";
+  const asked = useRef<typeof backdrop>("none");
+  useEffect(() => {
+    if (asked.current === backdrop) return;
+    asked.current = backdrop;
+    void showBackdrop(backdrop);
+  }, [backdrop]);
 }
 
 function Welcome() {

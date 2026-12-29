@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
-import type { Cell, Column, Command, DatabaseSchema, Page, Settings, Workspace } from "../api.ts";
+import type { Backdrop, Cell, Column, Command, DatabaseSchema, Page, Settings, Workspace } from "../api.ts";
 import type { Side } from "../links.ts";
+import { isGroundDark, PLAIN } from "../theme.ts";
 import { ancestorsOf, childrenOf, isAlive, pageById, readSchema, withCell, withLink, writeProps } from "../pages.ts";
 import { call, quitting, wait } from "./client.ts";
 import { parseDoc } from "./editor/schema.ts";
@@ -31,11 +32,17 @@ type State = {
   /** No typing while a page is being left or the app is closing. */
   locked: boolean;
   expanded: ReadonlySet<string>;
+  /** The sidebar's sections that are folded away. For this session only, never saved. */
+  folded: ReadonlySet<Section>;
   /** Opened in this session, latest first. */
   recent: readonly string[];
-  dialog: "search" | "trash" | null;
+  dialog: "search" | "trash" | "theme" | null;
   /** On a narrow window the sidebar lies over the page, and starts hidden. */
   narrow: boolean;
+  /** The Mac itself is set to dark. */
+  systemDark: boolean;
+  /** The desktop shows behind the window, where a theme is see-through. */
+  glass: boolean;
   overlay: boolean;
   /** An open database row shows in a panel beside its database, not as a full page. Never on a narrow window. */
   panel: boolean;
@@ -44,21 +51,28 @@ type State = {
   today: string;
 };
 
+export type Section = "Favorites" | "Pages";
+const without = (names: ReadonlySet<Section>, name: Section) => new Set([...names].filter((each) => each !== name));
+
 const narrow = matchMedia("(max-width: 899px)");
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
 let state: State = {
   ready: false,
   folder: null,
   pages: [],
-  settings: { look: "teal", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null },
+  settings: { look: PLAIN, accent: "graphite", theme: "system", sidebarWidth: 260, sidebarOpen: true, lastPage: null },
   notice: null,
   open: null,
   status: "saved",
   renaming: "saved",
   locked: false,
   expanded: new Set(),
+  folded: new Set(),
   recent: [],
   dialog: null,
   narrow: narrow.matches,
+  systemDark: systemDark.matches,
+  glass: false,
   overlay: false,
   panel: false,
   toast: null,
@@ -78,8 +92,12 @@ export const set = (change: Partial<State>) => {
 export const useStore = <T>(select: (state: State) => T) => useSyncExternalStore(subscribe, () => select(state));
 
 narrow.addEventListener("change", () => set({ narrow: narrow.matches, overlay: false }));
+systemDark.addEventListener("change", () => set({ systemDark: systemDark.matches }));
 
 export const titleOf = (page: { title: string }) => page.title || "Untitled";
+/** Whether the app is dark now, and whether its sidebar is. */
+export const isDark = ({ settings: { theme }, systemDark }: State) => (theme === "system" ? systemDark : theme === "dark");
+export const isSidebarDark = (state: State) => isGroundDark(state.settings.look, isDark(state));
 /** The open page's title, or "" when none is open. */
 export const pageTitleOf = (state: State) => (state.folder && state.open ? titleOf(state.open) : "");
 /** On the window itself, which the Mac shows in the Window menu and Mission Control. Main adds " — Daftar". */
@@ -283,6 +301,7 @@ const show = async (id: string | null, focus?: "title" | "body") => {
     locked: false,
     overlay: false,
     expanded: new Set([...state.expanded, ...ancestorsOf(state.pages, page).map((each) => each.id)]),
+    folded: without(state.folded, "Pages"),
     recent: [page.id, ...state.recent.filter((each) => each !== page.id)].slice(0, 8),
   });
   if (state.settings.lastPage !== page.id) changeSettings({ lastPage: page.id });
@@ -350,7 +369,7 @@ export const movePage = (id: string, parent: string | null, before: string | nul
   inTurn(async () => {
     const folder = state.folder!;
     setPages(await call((client) => client.movePage({ folder, id, parent, before })));
-    if (parent) set({ expanded: new Set([...state.expanded, parent]) });
+    if (parent) set({ expanded: new Set([...state.expanded, parent]), folded: without(state.folded, "Pages") });
   });
 
 export const trashPage = (id: string) =>
@@ -598,12 +617,37 @@ export const linkProblem = (id: string) =>
 
 /* ---------- this Mac ---------- */
 
-export const changeSettings = (change: Partial<Settings>) => {
+/** Gives null once they are on disk, else what went wrong. */
+export const changeSettings = async (change: Partial<Settings>) => {
   const settings = { ...state.settings, ...change };
   set({ settings });
-  call((client) => client.saveSettings(settings)).catch((error) => toast(messageOf(error)));
+  try {
+    await call((client) => client.saveSettings(settings));
+  } catch (error) {
+    toast(messageOf(error));
+    return messageOf(error);
+  }
+  const { look, accent } = state.settings;
+  if (look === settings.look && accent === settings.accent) themeTried = false; // Saved with the rest.
+  return null;
 };
+/** The theme on screen is newer than the saved one. */
+let themeTried = false;
+/** Shows a theme at once. `keepTheme` saves it, when its panel closes or the app quits, not at every move of the pointer. */
+export const tryTheme = (change: Partial<Pick<Settings, "look" | "accent">>) => {
+  set({ settings: { ...state.settings, ...change } });
+  themeTried = true;
+};
+export const keepTheme = async () => (themeTried ? changeSettings({}) : null);
+/** Asks for the desktop behind the window. Where there is none, or it fails, the window stays solid. */
+export const showBackdrop = (backdrop: Backdrop) =>
+  call((client) => client.setBackdrop({ backdrop })).then(
+    (glass) => set({ glass }),
+    () => set({ glass: false }),
+  );
 
+export const toggleSection = (name: Section) =>
+  set({ folded: state.folded.has(name) ? without(state.folded, name) : new Set([...state.folded, name]) });
 export const toggleExpanded = (id: string, open = !state.expanded.has(id)) => {
   const expanded = new Set(state.expanded);
   if (open) expanded.add(id);
@@ -635,7 +679,7 @@ const openWorkspace = async ({ folder, pages, settings, notice }: Workspace) => 
   onDisk = pages;
   // No Undo stays: it would act on this notebook, and a copy has the same ids. Why a save failed must still be read.
   const toast = state.toast?.undo ? null : state.toast;
-  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), dialog: null, toast });
+  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), folded: new Set(), dialog: null, toast });
   await show(livePage(settings.lastPage)?.id ?? childrenOf(pages, null)[0]?.id ?? null);
 };
 
@@ -704,7 +748,8 @@ const answerCloseRequest = async () => {
   const before = lost.length;
   await inTurn(async () => {
     // Whatever goes wrong here, the app must hear that not everything was saved.
-    const error = await settle().then(({ renamed, saved }) => saved ?? renamed ?? lost[before] ?? null, messageOf);
+    const unsaved = await settle().then(({ renamed, saved }) => saved ?? renamed ?? lost[before] ?? null, messageOf);
+    const error = unsaved ?? (await keepTheme());
     try {
       await wait((client) => client.flushed({ error })); // Returns only if the user keeps editing.
     } catch (problem) {
