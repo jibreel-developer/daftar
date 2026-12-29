@@ -81,18 +81,41 @@ class Guard extends Component<{ children: ReactNode }, { error: unknown }> {
   }
 }
 
-/** The open page's own parts: title, last edit, a row's properties, and its text. */
+const focusText = () => document.querySelector<HTMLElement>(".tiptap")?.focus();
+
+/** The open page's own parts: title, last edit and its text. */
 function PageBody({ page, open }: { page: Page; open: OpenPage }) {
-  const pages = useStore((state) => state.pages);
-  const database = databaseOf(page);
-  const schema = schemaOf(database);
   return (
     <>
-      <Title editable={open.doc !== null} onEnter={() => document.querySelector<HTMLElement>(".tiptap")?.focus()} />
+      <Title editable={open.doc !== null} onEnter={focusText} />
       <Edited time={page.updatedAt} />
-      {database && schema && schema !== "unreadable" && <PropList row={page} columns={shownColumns(pages, database.id, schema)} />}
       {open.doc ? <Editor doc={open.doc} /> : <CannotShow why={open.problem} />}
     </>
+  );
+}
+
+/** A database row in cards, the same in the panel and as a full page: its title, its properties, its text. */
+function RowBody({ row, database, open }: { row: Page; database: Page; open: OpenPage }) {
+  const pages = useStore((state) => state.pages);
+  const schema = schemaOf(database);
+  return (
+    <div className="page details">
+      <header className="sheet">
+        <p className="of">
+          <Icon name={database.icon} />
+          <span className="cut">{titleOf(database)}</span>
+        </p>
+        <Title editable={open.doc !== null} onEnter={focusText} />
+        <Edited time={row.updatedAt} />
+      </header>
+      {schema && schema !== "unreadable" && <PropList row={row} columns={shownColumns(pages, database.id, schema)} />}
+      <section className="sheet notes" aria-labelledby="notes">
+        <h2 id="notes" onMouseDown={(event) => event.preventDefault()} onClick={focusText}>
+          Notes
+        </h2>
+        {open.doc ? <Editor doc={open.doc} /> : <CannotShow why={open.problem} />}
+      </section>
+    </div>
   );
 }
 const openOf = (state: { open: OpenPage | null }) => state.open;
@@ -103,7 +126,8 @@ export function PageView({ inert }: { inert: boolean }) {
   const panel = useStore((state) => state.panel && !state.narrow);
   const page = open && pageById(pages, open.id);
   // A row opened from its database shows in a panel, with the database still on the left.
-  const database = page && panel ? databaseOf(page) : null;
+  const parent = databaseOf(page);
+  const database = panel ? parent : null;
   const main = database ?? page;
   return (
     <>
@@ -116,9 +140,11 @@ export function PageView({ inert }: { inert: boolean }) {
             {main.cover && Object.hasOwn(COVERS, main.cover) && <CoverStrip page={main} cover={main.cover as Cover} />}
             {isDatabase(main) ? (
               <DatabasePage page={main} icon={<IconPicker page={main} />} />
+            ) : parent ? (
+              <RowBody row={page} database={parent} open={open} />
             ) : (
               <div className="page">
-                {!databaseOf(page) && <IconPicker page={page} />}
+                <IconPicker page={page} />
                 <PageBody page={page} open={open} />
               </div>
             )}
@@ -153,8 +179,6 @@ function RowPanel({ row, database, open, inert }: { row: Page; database: Page; o
   return (
     <aside id="panel" aria-label="Row details" inert={inert}>
       <div className="bar electrobun-webkit-app-region-drag">
-        <IconButton icon="x" label="Close" className={NO_DRAG} onClick={() => openPage(database.id)} />
-        <IconButton icon="full" label="Open as full page" className={NO_DRAG} onClick={() => openPage(row.id)} />
         <IconButton icon="up" label="Previous row" className={NO_DRAG} disabled={at <= 0} onClick={() => step(-1)} />
         <IconButton icon="down" label="Next row" className={NO_DRAG} disabled={at < 0 || at >= rows.length - 1} onClick={() => step(1)} />
         {at >= 0 && (
@@ -164,12 +188,12 @@ function RowPanel({ row, database, open, inert }: { row: Page; database: Page; o
         )}
         <span className="sp" />
         <PageMenu page={row} />
+        <IconButton icon="full" label="Open as full page" className={NO_DRAG} onClick={() => openPage(row.id)} />
+        <IconButton icon="x" label="Close" className={NO_DRAG} onClick={() => openPage(database.id)} />
       </div>
       <div className="scroll">
         <Guard key={open.opened}>
-          <div className="page">
-            <PageBody page={row} open={open} />
-          </div>
+          <RowBody row={row} database={database} open={open} />
         </Guard>
       </div>
     </aside>

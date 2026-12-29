@@ -1116,6 +1116,10 @@
   .mi > svg {
     color: var(--muted);
   }
+  /* A tick takes its room before it is there, so the menu keeps its width. */
+  .held .mi[role="menuitemcheckbox"][data-state="unchecked"] {
+    padding-right: 36px;
+  }
   .mi .ck,
   .mi > .ck svg {
     margin-left: auto;
@@ -1780,33 +1784,112 @@
   }
 
   /* ---------- databases ---------- */
+  /* An open row: cards on the ground in the side panel, on the page when it is opened in full. */
+  .sheet {
+    flex: none;
+    padding: 14px 20px;
+    border-radius: 14px;
+    background: var(--box);
+    box-shadow:
+      0 0 0 1px var(--line),
+      var(--lift);
+  }
+  .sheet > * {
+    --box: var(--bg); /* Code and callouts, which would not show on a card of their own colour. */
+  }
+  .details {
+    max-width: 768px; /* The cards are as wide as the text of any other page. */
+    gap: 12px;
+    padding: 24px;
+  }
+  .details h1 {
+    font-size: 26px;
+  }
+  .details .of {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .details .of svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* Its text stands under the labels of the properties. The room beside it holds the block buttons.
+     The heading, the text and the space under it reach the card's edges, so a press anywhere is a press on one of them. */
+  .notes {
+    display: flex;
+    flex-direction: column;
+    min-height: 260px;
+    padding-block: 0;
+  }
+  .notes h2 {
+    margin-inline: -20px;
+    padding: 14px 20px 6px 48px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    user-select: none;
+    cursor: text;
+  }
+  .notes .blocks {
+    margin-top: 0;
+  }
+  .notes :is(.tiptap, .tail) {
+    margin-inline: -20px;
+    padding-inline: 48px 20px;
+  }
+  .notes .tail {
+    min-height: 48px;
+  }
+  .notes .gut {
+    left: -18px;
+  }
+  .notes .gut .ib {
+    width: 22px;
+  }
   .props {
-    margin-top: 16px;
-    border-top: 1px solid var(--line);
+    padding-block: 2px;
     font-size: 15px;
   }
   .props > div {
+    position: relative;
     display: flex;
-    align-items: center;
-    min-height: 37px;
-    border-bottom: 1px solid var(--line);
+    gap: 16px;
+  }
+  /* From the label to the card's edge. */
+  .props > div + div::before {
+    content: "";
+    position: absolute;
+    inset: 0 -20px auto 28px;
+    height: 1px;
+    background: var(--line);
   }
   .props dt {
-    width: 124px;
+    max-width: 55%;
+    height: 44px;
     flex: none;
     display: flex;
     align-items: center;
-    gap: 8px;
-    color: var(--muted);
-    font-size: 14px;
+    gap: 10px;
+    font-weight: 500;
   }
   .props dt svg {
-    width: 16px;
-    height: 16px;
+    color: var(--muted);
   }
   .props dd {
     flex: 1;
     min-width: 0;
+    min-height: 44px;
+    padding: 7px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
   }
   .cell {
     display: flex;
@@ -1818,11 +1901,17 @@
     font-variant-numeric: tabular-nums;
     min-width: 0;
   }
+  /* Typed values are plain text. Their field shows under the pointer, a little wider than the text. */
   .props .cell {
-    height: 32px;
-    border-radius: 6px;
-    padding: 0 8px;
+    height: 30px;
+    border-radius: 8px;
     font-size: 15px;
+  }
+  .props input.cell {
+    width: calc(100% + 16px);
+    margin-right: -8px;
+    padding: 0 8px;
+    text-align: right;
   }
   input.cell {
     border: 0;
@@ -1831,9 +1920,74 @@
     text-overflow: ellipsis;
     cursor: text;
   }
-  button.cell:hover,
-  .props input.cell:hover {
+  button.cell:hover {
     background: var(--hover);
+  }
+  .props input.cell:not([readonly]):hover {
+    background: var(--bg);
+  }
+  /* What opens a picker is a button of its own. */
+  .props :is(button.cell, input[type="date"], .linked .ib) {
+    border: 1px solid var(--ctl);
+    border-radius: 15px;
+    background: var(--bg);
+  }
+  .props :is(button.cell, input[type="date"]) {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    margin: 0;
+    padding: 2px 8px 2px 12px;
+    gap: 4px;
+    font-weight: 500;
+  }
+  .props :is(button.cell, .linked .ib):hover {
+    border-color: var(--ring);
+  }
+  .props :is(button.cell, .linked .ib):is(:active, [aria-expanded="true"]) {
+    background: var(--soft);
+  }
+  .props .opens {
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.8;
+    color: var(--muted);
+  }
+  /* All choices show, on more lines when there are many. The button is the outline, so they need none. */
+  .props .cell .pills {
+    flex-wrap: wrap;
+    gap: 0 14px;
+    min-width: 0;
+  }
+  .props .pill {
+    border: 0;
+    padding: 0;
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .props .linked {
+    display: flex;
+    gap: 10px;
+    max-width: 100%;
+  }
+  .props .names {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0 12px;
+    min-width: 0;
+    line-height: 30px;
+  }
+  .props .linked .ib {
+    width: 30px;
+    height: 30px;
+    color: var(--text);
+  }
+  .props .linked .ib svg {
+    width: 16px;
+    height: 16px;
   }
   .cell[aria-expanded="true"] {
     background: var(--soft);
@@ -1843,7 +1997,7 @@
     outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
-  .cell .none {
+  .props .none {
     color: var(--muted);
   }
   .cell .pills {
@@ -1855,7 +2009,8 @@
     justify-content: center;
   }
   .props .cell.chk {
-    justify-content: flex-start;
+    justify-content: flex-end;
+    padding: 0;
   }
   .url {
     position: relative;
@@ -1883,12 +2038,26 @@
   .url:focus-within input {
     padding-right: 32px;
   }
+  .props .url {
+    width: 100%;
+    align-items: center;
+    gap: 6px;
+  }
+  .props .url .ib {
+    position: static;
+    translate: none;
+    margin-right: -4px;
+    background: none;
+    opacity: 1;
+  }
+  .props .url input.cell {
+    flex: 1;
+    margin: 0;
+    padding-right: 4px;
+  }
   /* Linked rows. The names give way, the number of the others does not. */
   .lnk {
     gap: 6px;
-  }
-  .url .lnk {
-    padding-right: 32px;
   }
   /* Select choices: an outlined chip with a dot of the choice's colour. A card's other values are chips without one. */
   .pill,
@@ -2571,8 +2740,9 @@
     padding-left: 30px;
   }
   .props .note {
-    padding: 0 8px 6px;
     font-size: 13px;
+    line-height: 18px;
+    text-align: right;
     color: var(--muted);
   }
   .card .m .cut svg {
@@ -2740,22 +2910,10 @@
     overflow: auto;
   }
   #panel .page {
-    padding: 12px 24px 0 56px;
+    padding: 4px 12px 12px 4px;
   }
   #panel h1 {
-    font-size: 28px;
-  }
-  /* A name on the left, its value on the right. */
-  #panel .props :is(.cell, .note) {
-    justify-content: flex-end;
-    text-align: right;
-  }
-  #panel .props .url .ib {
-    right: auto;
-    left: 4px;
-  }
-  #panel .props .url :is(input, .lnk) {
-    padding-right: 8px;
+    font-size: 24px;
   }
   #panel .bar .n {
     color: var(--muted);
