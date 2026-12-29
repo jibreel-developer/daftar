@@ -10,6 +10,12 @@ import { isAlive, pageById, type PageNode, rowsOf, schemaOf, valuesOf } from "./
 export type Side = Column & { readonly from?: string; readonly hidden?: boolean };
 
 type Titled = PageNode & { title?: string };
+
+/** The other side of a link column of `database`, as the linked rows see it. A hidden one has no name of its own, so it goes by the database's title. */
+export const otherSide = (database: Titled, column: Column): Side => ({
+  id: column.id, name: column.back ?? (database.title || ""), type: "relation", target: database.id, back: column.name, from: database.id, hidden: column.back == null,
+});
+
 type Index = {
   columns: Map<string, readonly Side[]>;
   /** The same columns by id, filled when first asked. Ids come from files, so never a plain object. */
@@ -39,10 +45,8 @@ const indexOf = (pages: readonly Titled[]): Index => {
         trashed.set(column.target, (trashed.get(column.target) ?? new Set()).add(column.id));
         continue;
       }
-      // A hidden one has no name of its own. Formulas may still use it, under the main database's title.
-      const hidden = column.back == null;
-      const side: Side = { id: column.id, name: column.back ?? (page.title || ""), type: "relation", target: page.id, back: column.name, from: page.id, hidden };
-      others.set(column.target, [...(others.get(column.target) ?? []), side]);
+      // Also a hidden one: formulas may still use it.
+      others.set(column.target, [...(others.get(column.target) ?? []), otherSide(page, column)]);
     }
   }
   for (const [database, sides] of others) {

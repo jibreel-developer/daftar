@@ -137,6 +137,9 @@ export const handlers = (host: Host) =>
           inNotebook("Cannot change the row", folder, (notes) => notes.setCell(id, column, value)),
         setLink: ({ folder, row, column, other, on }) =>
           inNotebook("Cannot change the link", folder, (notes) => notes.setLink(row, column, other, on)),
+        history: ({ folder, id }) => inNotebook("Cannot read the history", folder, (notes) => notes.history(id)),
+        restoreChange: ({ folder, id, change }) =>
+          inNotebook("Cannot restore this change", folder, (notes) => notes.restoreChange(id, change)),
         search: ({ folder, query }) => inNotebook("Cannot search", folder, (notes) => notes.search(query)),
 
         openLink: ({ url }) =>

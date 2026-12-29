@@ -538,7 +538,7 @@ test("a deleted column comes back with Undo, links included, and other schema ed
     }),
   ));
 
-test("no notebook upgrade: a stage 2 notebook keeps its bytes, and old values read back the same beside the new columns", async () => {
+test("opening changes nothing: a notebook with only the stage 2 columns keeps its bytes, and old values read back the same beside the new columns", async () => {
   const folder = mkdtempSync(join(tmpdir(), "daftar-db-"));
   const file = join(folder, "notes.db");
   const session = <A>(use: (notes: Notebook) => Effect.Effect<A, unknown>) => Effect.runPromise(Effect.scoped(Effect.flatMap(openNotebook(folder), use)));
@@ -602,7 +602,7 @@ test("no notebook upgrade: a stage 2 notebook keeps its bytes, and old values re
     // Straight into the file, as only another program could: a list with a double and an unknown id,
     // a value that is no list, and a formula longer than is allowed now.
     const db = new Database(file);
-    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(3);
     const stored = (id: string, column: "props" | "schema") => JSON.parse(db.query<Record<string, string>, [string]>(`SELECT ${column} FROM page WHERE id = ?`).get(id)![column]!);
     expect([stored(DB, "schema").v, stored(made.row, "props").v]).toEqual([1, 1]);
     const [r1, r2] = db.query<{ id: string }, [string]>("SELECT id FROM page WHERE parent = ? ORDER BY position").all(other).map((each) => each.id).concat(uuid()) as [string, string];
@@ -661,7 +661,7 @@ test("no notebook upgrade: a stage 2 notebook keeps its bytes, and old values re
       }),
     );
     const end = new Database(file, { readonly: true });
-    expect(end.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+    expect(end.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(3);
     end.close();
     expect(readdirSync(folder)).toEqual(["notes.db"]);
   } finally {

@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import type { Cell, Column, Page, Settings, Workspace } from "../api.ts";
+import type { Cell, Change, Column, Page, Settings, Workspace } from "../api.ts";
 import { columnOf } from "../links.ts";
 import { newSchema, readProps, readSchema, withCell, withLink, writeProps, writeSchema } from "../pages.ts";
 import { EMPTY_DOC } from "../text.ts";
@@ -25,6 +25,8 @@ let pages: Page[] = [];
 let log: string[] = [];
 const fail = { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveSettings: false };
 let onDisk: Settings;
+/** What the engine answers for a row's history, and when. */
+let history: (id: string) => Promise<readonly Change[]> = async () => [];
 let saves = 0;
 let close = Promise.withResolvers<void>();
 let command = Promise.withResolvers<string>();
@@ -62,6 +64,20 @@ const engine = {
     log.push(`link ${folder} ${row} ${other} ${on ? "on" : "off"}`);
     return (pages = pages.map((each) => (each.id === row ? { ...each, props: writeProps(next) } : each)));
   },
+  savePage: async ({ id, title }: { id: string; title: string }) => {
+    log.push(`saved ${id} ${title}`);
+    pages = pages.map((each) => (each.id === id ? { ...each, title } : each));
+    return 1;
+  },
+  history: async ({ id }: { id: string }) => history(id),
+  /** Puts back the title "before". */
+  restoreChange: async ({ folder, id, change }: { folder: string; id: string; change: number }) => {
+    await Bun.sleep(5);
+    if (change < 0) throw new Error("the row already has this name");
+    log.push(`restored ${folder} ${id} ${change}`);
+    return (pages = pages.map((each) => (each.id === id ? { ...each, title: "before" } : each)));
+  },
+  createPage: async ({ id, parent }: { id: string; parent: string | null }) => (pages = [...pages, { ...page(id, ""), parent, ...(parent && { props: writeProps({}) }) }]),
   chooseFolder: async ({ unsaved }: { unsaved: string | null }): Promise<Workspace> => {
     log.push(`choose ${unsaved}`);
     await Bun.sleep(20);
@@ -99,6 +115,7 @@ let started = false;
 beforeEach(async () => {
   pages = [page("a"), page("b"), page("odd")];
   log = [];
+  history = async () => [];
   Object.assign(fail, { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveSettings: false });
   if (!started) {
     started = true;
@@ -508,4 +525,169 @@ test("a theme is saved once when its panel closes, with any other setting, or on
   close.resolve(); // The user kept editing, and quits again.
   await until(() => log.length === 2);
   expect([log, onDisk.look.strength]).toEqual([["seen", "flushed null"], 70]);
+});
+
+test("History stays on from row to row and in a full page, and ends when no row is open", async () => {
+  await withLinks();
+  const view = () => store.getState().rowView;
+  await store.openRow("j1");
+  expect(view()).toBe("details");
+  store.set({ rowView: "history" });
+  await store.openRow("j2");
+  await store.openRow("asha", "title"); // By the keyboard, of another database.
+  await store.openPage("asha"); // In full.
+  expect(view()).toBe("history");
+  await store.openPage("customers"); // Close.
+  await store.openRow("j1");
+  expect(view()).toBe("details");
+
+  store.set({ rowView: "history" });
+  await store.openPage("a");
+  expect(view()).toBe("details");
+  await store.openRow("j1");
+  store.set({ rowView: "history" });
+  await store.openRow((await store.newRow("jobs"))!, "title"); // To type its name.
+  expect(view()).toBe("details");
+  store.set({ rowView: "history" });
+  await store.changeFolder();
+  expect(view()).toBe("details");
+});
+
+test("Undo from the menu and a focus meant for the text leave an editor alone that the history hides", async () => {
+  await withLinks();
+  await store.openRow("j1");
+  const did: string[] = [];
+  const tab = { focus: () => void did.push("tab") };
+  Object.assign(document, { getElementById: () => tab });
+  const frames: (() => void)[] = [];
+  Object.assign(globalThis, { requestAnimationFrame: (run: () => void) => frames.push(run) });
+  Object.assign(body, { closest: () => null });
+  Object.assign(globalThis, { HTMLInputElement: class {}, HTMLTextAreaElement: class {} });
+  store.setEditor({ read: () => ({}), lock: async () => {}, unlock() {}, focus: (at) => void did.push(at), undo: () => void did.push("undo"), redo() {} });
+  store.runCommand("undo");
+  store.set({ rowView: "history" });
+  store.runCommand("undo");
+  await store.openRow("j1", "title");
+  frames.forEach((run) => run());
+  expect(did).toEqual(["undo", "tab"]);
+  store.setEditor(null);
+  Object.assign(globalThis, { requestAnimationFrame() {} });
+  for (const name of ["HTMLInputElement", "HTMLTextAreaElement"]) Reflect.deleteProperty(globalThis, name);
+});
+
+const titleChange = (id: number): Change => ({ id, time: 0, kind: "title", restored: false, column: null, was: "before", now: "after", restorable: true });
+
+test("a restored title shows in the open row at once, is not an edit, and later saves keep it", async () => {
+  await withLinks();
+  await store.openRow("j1");
+  store.setEditor({ read: () => ({}), lock: async () => {}, unlock() {}, focus() {}, undo() {}, redo() {} });
+  store.setOpenTitle("typed");
+  const pressed = store.restoreChange(titleChange(1)); // The typed title is saved first, so it is in the history.
+  expect(await store.restoreChange(titleChange(1))).toBe(false); // Pressed twice.
+  expect(await pressed).toBe(true);
+  expect(log).toEqual(["saved j1 typed", "restored /notes j1 1"]);
+  expect([store.getState().open!.title, titleIn("j1"), store.getState().status]).toEqual(["before", "before", "saved"]);
+  await store.setCell("j1", "n", 1); // Any list that comes by keeps it.
+  expect(titleIn("j1")).toBe("before");
+  store.bodyEdited();
+  await store.retrySave();
+  expect(log.at(-1)).toBe("saved j1 before");
+
+  // One typed while the engine answers is newer.
+  const again = store.restoreChange(titleChange(2));
+  await Bun.sleep(2);
+  store.setOpenTitle("newer");
+  await again;
+  expect([store.getState().open!.title, titleIn("j1")]).toEqual(["newer", "newer"]);
+  await store.retrySave();
+
+  expect(await store.restoreChange(titleChange(-1))).toBe(false);
+  expect(store.getState().toast).toMatchObject({ text: "the row already has this name" });
+  expect(store.getState().open!.title).toBe("newer");
+  store.setEditor(null);
+});
+
+test("a restored title takes the place of a rename that is still waiting, but not of one made later", async () => {
+  await withLinks();
+  const waiting = async (title: string) => {
+    fail.updatePage = true;
+    await store.openPage("customers");
+    store.renamePage("j1", title);
+    await until(() => typeof store.getState().renaming === "object");
+    await store.openRow("j1");
+    fail.updatePage = false;
+  };
+  const onDiskTitle = () => pages.find((each) => each.id === "j1")!.title;
+  await waiting("failed");
+  expect(store.getState().open!.title).toBe("failed");
+  expect(await store.restoreChange(titleChange(1))).toBe(true);
+  expect([store.getState().open!.title, titleIn("j1"), store.getState().renaming]).toEqual(["before", "before", "saved"]);
+  await Bun.sleep(1100); // The next try of the rename.
+  await store.openPage("customers");
+  expect([titleIn("j1"), onDiskTitle()]).toEqual(["before", "before"]);
+
+  // Typed after Restore was pressed, before the text was saved.
+  await store.openRow("j1");
+  store.setEditor({ read: () => ({}), lock: async () => {}, unlock() {}, focus() {}, undo() {}, redo() {} });
+  const pressed = store.restoreChange(titleChange(2));
+  store.setOpenTitle("newer");
+  await pressed;
+  await store.retrySave();
+  expect([store.getState().open!.title, onDiskTitle()]).toEqual(["newer", "newer"]);
+  store.setEditor(null);
+
+  // A row whose text cannot be read has no saver: its renames go the other way.
+  pages = [...pages, { ...page("odd"), parent: "jobs", props: writeProps({}) }];
+  await store.restorePage("jobs");
+  await store.openRow("odd");
+  store.renamePage("odd", "first"); // Its turn comes before the restore, and saves the newest one already.
+  expect(store.getState().open).toMatchObject({ id: "odd", doc: null });
+  const again = store.restoreChange(titleChange(3));
+  store.renamePage("odd", "newest");
+  await again;
+  await until(() => store.getState().renaming === "saved");
+  expect([titleIn("odd"), pages.find((each) => each.id === "odd")!.title]).toEqual(["newest", "newest"]);
+});
+
+test("nothing is restored while the page is being left", async () => {
+  await withLinks();
+  await store.openRow("j1");
+  store.set({ locked: true });
+  expect(await store.restoreChange(titleChange(1))).toBe(false);
+  store.set({ locked: false });
+  expect(log).toEqual([]);
+  const pressed = store.restoreChange(titleChange(1));
+  expect(store.getState().restoring).toBe(true);
+  expect(await pressed).toBe(true);
+  expect(store.getState().restoring).toBe(false);
+});
+
+test("a history that answers after another row was opened, or after a newer answer, is dropped", async () => {
+  await withLinks();
+  await store.openRow("j1");
+  const late = Promise.withResolvers<readonly Change[]>();
+  history = async (id) => (id === "j1" ? late.promise : [titleChange(2)]);
+  const first = store.loadHistory();
+  await store.openRow("j2");
+  await store.loadHistory();
+  late.resolve([titleChange(1)]);
+  await first;
+  expect(store.getState().history).toEqual({ id: "j2", changes: [titleChange(2)], problem: null });
+
+  const older = Promise.withResolvers<readonly Change[]>();
+  history = () => older.promise;
+  const slow = store.loadHistory();
+  history = async () => {
+    throw new Error("disk error");
+  };
+  await Bun.sleep(1);
+  await store.loadHistory();
+  older.resolve([]);
+  await slow;
+  expect(store.getState().history).toEqual({ id: "j2", changes: [titleChange(2)], problem: "disk error" }); // What was read stays.
+  await store.openRow("j1");
+  await store.loadHistory();
+  expect(store.getState().history).toEqual({ id: "j1", changes: null, problem: "disk error" }); // But not for another row.
+  await store.changeFolder();
+  expect(store.getState().history).toBeNull();
 });

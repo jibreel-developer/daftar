@@ -1,10 +1,12 @@
-import { Component, type ReactNode, useEffect, useReducer, useRef } from "react";
+import { Component, type ReactNode, useRef } from "react";
+import { flushSync } from "react-dom";
 import type { Page } from "../api.ts";
 import { ancestorsOf, COVERS, type Cover, PAGE_ICONS, pageById } from "../pages.ts";
 import { cn } from "./cn.ts";
 import { PropList } from "./database/Cells.tsx";
 import { schemaOf, shownColumns } from "./database/data.ts";
 import { DatabasePage, rowsInView } from "./database/Database.tsx";
+import { History, lastEdited, useMinutes } from "./database/History.tsx";
 import { Editor } from "./editor/Editor.tsx";
 import { Icon } from "./icons.tsx";
 import { shown } from "./keys.ts";
@@ -40,19 +42,8 @@ import {
 } from "./ui/menu.tsx";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
 
-const day = (time: number) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-const lastEdited = (time: number) => {
-  if (Date.now() - time < 60_000) return "just now";
-  if (day(time) !== day(Date.now())) return day(time);
-  return `today at ${new Date(time).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`;
-};
-
 function Edited({ time }: { time: number }) {
-  const [, redraw] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    const timer = setInterval(redraw, 60_000);
-    return () => clearInterval(timer);
-  }, []);
+  useMinutes();
   return <p className="edited">Last edited {lastEdited(time)}</p>;
 }
 
@@ -94,27 +85,74 @@ function PageBody({ page, open }: { page: Page; open: OpenPage }) {
   );
 }
 
-/** A database row in cards, the same in the panel and as a full page: its title, its properties, its text. */
+const ROW_VIEWS = [["details", "Details"], ["history", "History"]] as const;
+
+/** What an open row shows. It looks and works like the views of a database, which may be on screen beside it. */
+function RowSwitch({ view }: { view: (typeof ROW_VIEWS)[number][0] }) {
+  const choose = (next: typeof view) => {
+    document.getElementById(`tab-${next}`)?.focus(); // First: a field that is hidden with the focus in it would not save.
+    set({ rowView: next });
+  };
+  return (
+    <div
+      role="tablist"
+      aria-label="Row"
+      onKeyDown={(event) => {
+        const at = ROW_VIEWS.findIndex(([each]) => each === view);
+        const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: ROW_VIEWS.length - 1 }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        choose(ROW_VIEWS[(to + ROW_VIEWS.length) % ROW_VIEWS.length]![0]);
+      }}
+    >
+      {ROW_VIEWS.map(([each, label]) => (
+        <button
+          key={each}
+          type="button"
+          role="tab"
+          className="tab"
+          id={`tab-${each}`}
+          aria-controls={`row-${each}`}
+          aria-selected={view === each}
+          tabIndex={view === each ? 0 : -1}
+          onClick={() => choose(each)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A database row in cards, the same in the panel and as a full page: its title, its properties, its text. Or its history. */
 function RowBody({ row, database, open }: { row: Page; database: Page; open: OpenPage }) {
   const pages = useStore((state) => state.pages);
+  const view = useStore((state) => state.rowView);
   const schema = schemaOf(database);
   return (
     <div className="page details">
-      <header className="sheet">
-        <p className="of">
-          <Icon name={database.icon} />
-          <span className="cut">{titleOf(database)}</span>
-        </p>
-        <Title editable={open.doc !== null} onEnter={focusText} />
-        <Edited time={row.updatedAt} />
-      </header>
-      {schema && schema !== "unreadable" && <PropList row={row} columns={shownColumns(pages, database.id, schema)} />}
-      <section className="sheet notes" aria-labelledby="notes">
-        <h2 id="notes" onMouseDown={(event) => event.preventDefault()} onClick={focusText}>
-          Notes
-        </h2>
-        {open.doc ? <Editor doc={open.doc} /> : <CannotShow why={open.problem} />}
-      </section>
+      <RowSwitch view={view} />
+      {/* Only hidden, never taken away: the editor keeps its undo list and its place. */}
+      <div role="tabpanel" id="row-details" aria-labelledby="tab-details" hidden={view !== "details"}>
+        <header className="sheet">
+          <p className="of">
+            <Icon name={database.icon} />
+            <span className="cut">{titleOf(database)}</span>
+          </p>
+          <Title editable={open.doc !== null} onEnter={focusText} />
+          <Edited time={row.updatedAt} />
+        </header>
+        {schema && schema !== "unreadable" && <PropList row={row} columns={shownColumns(pages, database.id, schema)} />}
+        <section className="sheet notes" aria-labelledby="notes">
+          <h2 id="notes" onMouseDown={(event) => event.preventDefault()} onClick={focusText}>
+            Notes
+          </h2>
+          {open.doc ? <Editor doc={open.doc} /> : <CannotShow why={open.problem} />}
+        </section>
+      </div>
+      <div role="tabpanel" id="row-history" aria-labelledby="tab-history" tabIndex={0} hidden={view !== "history"}>
+        {view === "history" && <History row={row} database={database} />}
+      </div>
     </div>
   );
 }
@@ -258,6 +296,11 @@ const selectDbTitle = () => {
   if (field) getSelection()?.selectAllChildren(field);
 };
 
+const selectTitle = () => {
+  flushSync(() => set({ rowView: "details" })); // Hidden behind the row's history, it could not take the focus.
+  title.selectAll();
+};
+
 function PageMenu({ page }: { page: Page }) {
   const row = databaseOf(page) !== null;
   // What to do once the menu has closed, instead of giving the focus back to its button.
@@ -277,7 +320,7 @@ function PageMenu({ page }: { page: Page }) {
         }}
       >
         <DropdownMenuGroup>
-          <DropdownMenuItem icon="pencil" onSelect={() => (then.current = isDatabase(page) ? selectDbTitle : title.selectAll)}>
+          <DropdownMenuItem icon="pencil" onSelect={() => (then.current = isDatabase(page) ? selectDbTitle : selectTitle)}>
             Rename
           </DropdownMenuItem>
           {!row && (

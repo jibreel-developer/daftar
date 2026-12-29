@@ -16,7 +16,9 @@ import { Button } from "./ui/button.tsx";
 
 /** The first stop of the Tab key. Jumps past the sidebar to the page. */
 const skipToPage = () => {
-  if (document.querySelector("#col .page h1")) title.focus();
+  const history = document.querySelector<HTMLElement>("#col #tab-history[aria-selected=true]");
+  if (history) history.focus(); // The title of a row is hidden then.
+  else if (document.querySelector("#col .page h1")) title.focus();
   else document.querySelector<HTMLElement>("#col #view button")?.focus();
 };
 

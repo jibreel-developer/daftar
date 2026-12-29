@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { Backdrop, Cell, Column, Command, DatabaseSchema, Page, Settings, Workspace } from "../api.ts";
+import type { Backdrop, Cell, Change as Entry, Column, Command, DatabaseSchema, Page, Settings, Workspace } from "../api.ts";
 import type { Side } from "../links.ts";
 import { isGroundDark, PLAIN } from "../theme.ts";
 import { ancestorsOf, childrenOf, isAlive, pageById, readSchema, withCell, withLink, writeProps } from "../pages.ts";
@@ -46,6 +46,12 @@ type State = {
   overlay: boolean;
   /** An open database row shows in a panel beside its database, not as a full page. Never on a narrow window. */
   panel: boolean;
+  /** What an open row shows, for this session only. "history" only while a row is open, so nothing else has to ask. */
+  rowView: "details" | "history";
+  /** The history last read, of the row `id`. `problem`: why it could not be read the last time. Then `changes` are older, or null. */
+  history: { id: string; changes: readonly Entry[] | null; problem: string | null } | null;
+  /** While an entry of the history is being restored. */
+  restoring: boolean;
   toast: { text: string; undo?: () => void; key: number } | null;
   /** The local day as YYYY-MM-DD, for today() in formulas. Looked at again when the window is. */
   today: string;
@@ -75,6 +81,9 @@ let state: State = {
   glass: false,
   overlay: false,
   panel: false,
+  rowView: "details",
+  history: null,
+  restoring: false,
   toast: null,
   today: iso(new Date()),
 };
@@ -136,7 +145,12 @@ export const setEditor = (next: EditorHandle | null) => {
 let wanted: "title" | "body" | null = null;
 const focusWanted = () => {
   if (!wanted || (state.narrow && state.overlay)) return false;
-  if (editor) editor.focus(wanted);
+  if (state.rowView === "history") {
+    // The title and the text are hidden, so the switch above them stands in.
+    const tab = document.getElementById("tab-history");
+    if (!tab) return false;
+    tab.focus();
+  } else if (editor) editor.focus(wanted);
   else {
     // A database has no editor, only its title. A row open beside it has its own editor, which may still be on its way.
     const page = livePage(state.open?.id ?? null);
@@ -269,7 +283,7 @@ const show = async (id: string | null, focus?: "title" | "body") => {
   const opened = (state.open?.opened ?? 0) + 1;
   if (!page) {
     saver = null;
-    return set({ open: null, status: "saved", locked: false });
+    return set({ open: null, rowView: "details", status: "saved", locked: false });
   }
   const folder = state.folder!;
   // A database page has no text of its own: no editor, no saver. Its title is saved by renamePage.
@@ -297,6 +311,7 @@ const show = async (id: string | null, focus?: "title" | "body") => {
   wanted = null;
   set({
     open: { id: page.id, title: page.title, doc, problem, opened },
+    rowView: databaseOf(page) ? state.rowView : "details",
     status: "saved",
     locked: false,
     overlay: false,
@@ -422,6 +437,10 @@ export const databaseOf = (page: Page | null | undefined) => {
 export const openRow = (id: string, focus?: "title" | "body") =>
   inTurn(async () => {
     set({ panel: !state.narrow });
+    if (focus && id === newest) {
+      newest = null;
+      set({ rowView: "details" }); // To be given its name. It has no history yet.
+    }
     if (state.open?.id === id) {
       if (focus) focusSoon(focus);
     } else if (livePage(id) && (await leave())) await show(id, focus);
@@ -438,12 +457,15 @@ export const newDatabase = (parent: string | null = null, open = true) => {
   }).then(() => (livePage(id) ? id : null));
 };
 
+/** The row that was just added. */
+let newest: string | null = null;
 /** Adds an empty row at the bottom of a database. Its id, or null. */
 export const newRow = (database: string) => {
   const id = crypto.randomUUID();
   return inTurn(async () => {
     const folder = state.folder!;
     setPages(await call((client) => client.createPage({ folder, id, parent: database })));
+    newest = id;
   }).then(() => (livePage(id) ? id : null));
 };
 
@@ -507,6 +529,70 @@ const showsAtOnce = (id: string, column: string) => {
   const type = schema.columns.find((each) => each.id === column)?.type;
   const moves = Object.values(schema.tabs).some((tab) => tab.sort !== null || Object.keys(tab.filter).length > 0);
   return !moves && type !== undefined && type !== "text" && type !== "url";
+};
+
+/* The history of the open row. */
+
+let asked = 0;
+/** Reads it again. What is on screen stays until the answer, and one that comes too late is dropped. */
+export const loadHistory = async () => {
+  const { folder, open } = state;
+  if (!folder || !open) return;
+  const { id } = open;
+  const mine = ++asked;
+  const answer = (changes: readonly Entry[] | null, problem: string | null) => {
+    if (mine === asked && state.folder === folder && state.open?.id === id) set({ history: { id, changes, problem } });
+  };
+  try {
+    await saver?.flush(); // So what was just typed is in it. When that fails, the page says so itself.
+    answer(await call((client) => client.history({ folder, id })), null);
+  } catch (error) {
+    answer(state.history?.id === id ? state.history.changes : null, messageOf(error));
+  }
+};
+
+/**
+ * After a title was restored on disk, and before the new list: an open title and a waiting rename count as newer than the list.
+ * They give way, unless the title was changed after Restore was pressed. Then that one is saved again.
+ */
+const settleTitle = (id: string, restored: string | undefined, now: string | undefined, before: string | undefined) => {
+  const open = state.open?.id === id ? state.open : null;
+  if (now !== before && now !== undefined) {
+    if (open?.doc) saver?.edited();
+    else {
+      renames.set(id, now); // Its own turn comes after this one.
+      set({ renaming: "saving" });
+    }
+    return;
+  }
+  if (renames.delete(id) && renames.size === 0) set({ renaming: "saved" });
+  if (open && restored !== undefined) set({ open: { ...open, title: restored } });
+};
+/** Puts back what an entry of the open row's history changed. Whether it did. */
+export const restoreChange = async (change: Entry) => {
+  const { open } = state;
+  if (!open || state.locked || state.restoring) return false;
+  const { id } = open;
+  const shown = () => (state.open?.id === id ? state.open.title : pageById(state.pages, id)?.title);
+  const before = shown();
+  set({ restoring: true });
+  let done = false;
+  await inTurn(async () => {
+    const folder = state.folder!;
+    try {
+      const unsaved = await saver?.flush();
+      if (unsaved) throw new Error(unsaved);
+      const pages = await call((client) => client.restoreChange({ folder, id, change: change.id }));
+      if (change.kind === "title") settleTitle(id, pageById(pages, id)?.title, shown(), before);
+      setPages(pages);
+      done = true;
+    } catch (error) {
+      await loadHistory();
+      throw error;
+    }
+  });
+  set({ restoring: false });
+  return done;
 };
 
 /**
@@ -679,7 +765,7 @@ const openWorkspace = async ({ folder, pages, settings, notice }: Workspace) => 
   onDisk = pages;
   // No Undo stays: it would act on this notebook, and a copy has the same ids. Why a save failed must still be read.
   const toast = state.toast?.undo ? null : state.toast;
-  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, recent: [], expanded: new Set(), folded: new Set(), dialog: null, toast });
+  set({ ready: true, folder, pages, settings, notice, renaming: "saved", open: null, rowView: "details", history: null, recent: [], expanded: new Set(), folded: new Set(), dialog: null, toast });
   await show(livePage(settings.lastPage)?.id ?? childrenOf(pages, null)[0]?.id ?? null);
 };
 
@@ -717,8 +803,9 @@ export const runCommand = (command: Command) => {
     // Not from a tick box, which has no typing of its own to take back.
     if ((at instanceof HTMLInputElement && at.type !== "checkbox") || at instanceof HTMLTextAreaElement) document.execCommand(command);
     // The page behind a dialog is not what the user is looking at, nor is the text of an open row while the focus is in a
-    // table, a board or a list of properties: a tick there has no undo, and must not take back a sentence instead.
-    else if (!state.dialog && !at?.closest("[role=dialog], [role=alertdialog], [role=menu], .dbp, .props")) editor?.[command]();
+    // table, a board or a list of properties: a tick there has no undo, and must not take back a sentence instead. Nor is text
+    // that is hidden behind the row's history.
+    else if (!state.dialog && !at?.closest("[role=dialog], [role=alertdialog], [role=menu], .dbp, .props") && state.rowView === "details") editor?.[command]();
   } else if (!state.folder) return;
   else if (command === "toggle-sidebar") toggleSidebar();
   else if (leaveEditor?.() === false) return;

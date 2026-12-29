@@ -465,7 +465,7 @@ test("the file holds links once, on the main side, and never a result", shop((no
       return { rows, version };
     };
     const { rows, version } = read();
-    expect(version).toBe(2);
+    expect(version).toBe(3);
     for (const row of rows.filter((each) => each.parent === jobs)) expect(Object.keys(JSON.parse(row.props!).values).every((id) => ["customer", "item", "qty", "paid"].includes(id))).toBe(true);
     for (const row of rows.filter((each) => each.parent === customers)) expect(JSON.parse(row.props!)).toEqual({ v: 1, values: {} });
     for (const row of rows) expect([row.props, row.text].join("\n")).not.toMatch(/30\.09|150\.09|"Paid"|Due|₹|\b120\b/);
@@ -475,7 +475,7 @@ test("the file holds links once, on the main side, and never a result", shop((no
     yield* notes.setSchema(jobs, { ...schema, columns: [...schema.columns, { id: "ship", name: "Ship to", type: "relation", target: customers, back: "Shipped" }] });
     yield* notes.setLink(j2, "ship", ravi, true);
     const after = read();
-    expect(after.version).toBe(2);
+    expect(after.version).toBe(3);
     expect(after.rows.filter((row, i) => JSON.stringify(row) !== JSON.stringify(rows[i])).map((row) => row.id).sort()).toEqual([jobs, j2].sort());
     expect([JSON.parse(after.rows.find((row) => row.id === jobs)!.schema!).v, after.rows.find((row) => row.id === j1)!.props]).toEqual([1, rows.find((row) => row.id === j1)!.props]);
   }),

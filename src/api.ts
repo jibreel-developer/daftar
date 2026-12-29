@@ -95,6 +95,24 @@ export type DatabaseSchema = typeof DatabaseSchema.Type;
 export const Cell = Schema.Union([Schema.Null, Schema.String, Schema.Finite, Schema.Boolean, Schema.Array(Schema.String)]);
 export type Cell = typeof Cell.Type;
 
+/** One entry of a row's history. "lost" is what a change of a column's type took away. */
+export const Change = Schema.Struct({
+  id: Schema.Finite,
+  /** When the entry began: edits of the title, and of the notes, within ten minutes are one entry. */
+  time: Schema.Finite,
+  kind: Schema.Literals(["title", "notes", "value", "link", "lost"]),
+  /** Made by Restore. */
+  restored: Schema.Boolean,
+  /** The column as it was then, with only the choices this entry uses. Null for the title and the notes. */
+  column: Schema.NullOr(Column),
+  /** Null is empty. For a link both are titles: `was` is the row it was taken away from, `now` the one it was added to. */
+  was: Cell,
+  now: Cell,
+  /** Whether `restoreChange` would put `was` back as things are now. */
+  restorable: Schema.Boolean,
+});
+export type Change = typeof Change.Type;
+
 export const Workspace = Schema.Struct({
   folder: Schema.NullOr(Schema.String),
   pages: Pages,
@@ -189,6 +207,11 @@ export const Api = RpcGroup.make(
     success: Pages,
     error: EngineError,
   }),
+
+  /** A row's history, newest first. Entries that cannot be read are left out. */
+  Rpc.make("history", { payload: onPage, success: Schema.Array(Change), error: EngineError }),
+  /** Puts back what one entry of the row's history changed. That is a new entry of its own. */
+  Rpc.make("restoreChange", { payload: { ...onPage, change: Schema.Finite }, success: Pages, error: EngineError }),
 
   Rpc.make("search", {
     payload: { folder: Schema.String, query: Schema.String },

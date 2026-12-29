@@ -389,6 +389,22 @@ test("icon, cover, favorite and title are checked and stored", () =>
     }),
   ));
 
+test("a row's history and Restore come through the bridge", () =>
+  withNotebook((client, folder) =>
+    Effect.gen(function* () {
+      const database = crypto.randomUUID();
+      const row = (yield* client.createDatabase({ folder, id: database, parent: null })).find((page) => page.parent === database)!.id;
+      yield* client.updatePage({ folder, id: row, title: "रवि" });
+      const [entry, ...rest] = yield* client.history({ folder, id: row });
+      expect(rest).toEqual([]);
+      expect(entry).toEqual({ id: 1, time: entry!.time, kind: "title", restored: false, column: null, was: "", now: "रवि", restorable: true });
+      const pages = yield* client.restoreChange({ folder, id: row, change: 1 });
+      expect(pages.find((page) => page.id === row)!.title).toBe("");
+      expect((yield* Effect.flip(client.restoreChange({ folder, id: row, change: 1 }))).message).toBe("Cannot restore this change: the row already has this name.");
+      expect((yield* Effect.flip(client.history({ folder, id: crypto.randomUUID() }))).message).toContain("Cannot read the history: this page no longer exists.");
+    }),
+  ));
+
 test("search finds titles and text, in English and Hindi", () =>
   withNotebook((client, folder, first) =>
     Effect.gen(function* () {

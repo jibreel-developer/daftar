@@ -2,19 +2,19 @@ import { Database } from "bun:sqlite";
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SqliteClient } from "@effect/sql-sqlite-bun";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { Reactivity } from "effect/reactivity";
-import { type Cell, type Column as DataColumn, type DatabaseSchema, EngineError, type Hit, type Page } from "./api.ts";
+import { Cell, type Change, Column as DataColumn, type DatabaseSchema, EngineError, type Hit, type Page } from "./api.ts";
 import { MAX_LENGTH, refsOf } from "./formula.ts";
-import { columnsOf, databasesOf } from "./links.ts";
+import { columnsOf, databasesOf, otherSide, type Side } from "./links.ts";
 import {
   addChoices, ancestorsOf, canReadProps, childrenOf, convert, COVERS, fits, hasLoop, insideOf, isAlive, newSchema, PAGE_ICONS, type PageNode,
-  pageById, readProps, readSchema, schemaProblem, withCell, withLink, wordsOf, writeProps, writeSchema,
+  pageById, readProps, readSchema, schemaOf, schemaProblem, valuesOf, withCell, withLink, wordsOf, writeProps, writeSchema,
 } from "./pages.ts";
 import { EMPTY_DOC, findIn, foldQuery, pageText, plainText, propsText } from "./text.ts";
 
 /** The notebook format this app writes. Raise it together with a new step in `migrate`. */
-const VERSION = 2;
+const VERSION = 3;
 
 export const explain = (error: unknown): string => {
   // SqlError hides the useful SQLite text a few causes down.
@@ -60,19 +60,47 @@ const PAGE_TABLE = `CREATE TABLE page (
 /** Format 1 to 2: database rows keep their values in `props`, databases their columns in `schema`. */
 const TO_FORMAT_2 = ["ALTER TABLE page ADD COLUMN props TEXT", "ALTER TABLE page ADD COLUMN schema TEXT"];
 
+/** Format 2 to 3: the history of database rows. It goes with its row when that is deleted forever. */
+const TO_FORMAT_3 = [
+  // AUTOINCREMENT, so the id of an entry that was merged away never comes back as another one.
+  `CREATE TABLE change (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      page TEXT NOT NULL REFERENCES page(id) ON DELETE CASCADE,
+      time INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      restored INTEGER NOT NULL DEFAULT 0,
+      snapshot TEXT,
+      was TEXT,
+      now TEXT)`,
+  "CREATE INDEX change_page ON change(page)",
+];
+/** The steps to each format, from format 1 on. */
+const STEPS = [TO_FORMAT_2, TO_FORMAT_3];
+
 const PAGE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 type Column = { name: string; type: string };
-/** What SQLite says about the `page` table of each format: its columns and where `parent` points. */
-const PAGE_SHAPES: Record<number, string> = (() => {
+/** Everything in the file of a format, as `inspect` lists it. */
+const objectsOf = (version: number) =>
+  version >= 3 ? "index change_page,index sqlite_autoindex_page_1,table change,table page,table sqlite_sequence" : "index sqlite_autoindex_page_1,table page";
+/** What to ask SQLite about the tables of a format: their columns, where they point, and what the index holds. */
+const shapeQueries = (version: number) => [
+  "PRAGMA table_xinfo(page)",
+  "PRAGMA foreign_key_list(page)",
+  ...(version >= 3 ? ["PRAGMA table_xinfo(change)", "PRAGMA foreign_key_list(change)", "PRAGMA index_list(change)", "PRAGMA index_xinfo(change_page)"] : []),
+];
+/** What SQLite answers for each format, format 1 first. */
+const SHAPES: readonly string[] = (() => {
   const db = new Database(":memory:");
-  const shape = () => JSON.stringify([db.query("PRAGMA table_xinfo(page)").all(), db.query("PRAGMA foreign_key_list(page)").all()]);
+  const shape = (version: number) => JSON.stringify(shapeQueries(version).map((query) => db.query(query).all()));
   db.run(PAGE_TABLE);
-  const one = shape();
-  TO_FORMAT_2.forEach((step) => db.run(step));
-  const two = shape();
+  const shapes = [shape(1)];
+  for (const steps of STEPS) {
+    steps.forEach((step) => db.run(step));
+    shapes.push(shape(shapes.length + 1));
+  }
   db.close();
-  return { 1: one, 2: two };
+  return shapes;
 })();
 
 const selectPages = `SELECT id, parent, position, title, icon, cover, favorite, created_at, updated_at, deleted_at, props, schema FROM page`;
@@ -112,10 +140,10 @@ const inspect = (sql: SqliteClient.SqliteClient) =>
       return version;
     }
 
-    if (has !== "index sqlite_autoindex_page_1,table page" || !plain) return yield* foreign;
-    const shape = [yield* sql`PRAGMA table_xinfo(page)`, yield* sql`PRAGMA foreign_key_list(page)`];
-    if (JSON.stringify(shape) !== PAGE_SHAPES[version]) return yield* foreign;
-    // Only the kind of value: unreadable JSON in `props` or `schema` never refuses the file.
+    if (has !== objectsOf(version) || !plain) return yield* foreign;
+    const shape = yield* Effect.forEach(shapeQueries(version), (query) => sql.unsafe(query));
+    if (JSON.stringify(shape) !== SHAPES[version - 1]) return yield* foreign;
+    // Only the kind of value: unreadable JSON in `props`, `schema` or the history never refuses the file.
     const misfits = yield* sql.unsafe(`SELECT 1 FROM page WHERE NOT (
       typeof(id) = 'text' AND typeof(parent) IN ('text', 'null') AND typeof(position) = 'integer' AND typeof(title) = 'text'
       AND typeof(icon) = 'text' AND typeof(cover) IN ('text', 'null') AND typeof(favorite) = 'integer' AND typeof(doc) = 'text'
@@ -123,6 +151,12 @@ const inspect = (sql: SqliteClient.SqliteClient) =>
       AND typeof(deleted_at) IN ('integer', 'null')
       ${version >= 2 ? "AND typeof(props) IN ('text', 'null') AND typeof(schema) IN ('text', 'null')" : ""}) LIMIT 1`);
     if (misfits.length > 0) return yield* damaged("a page holds the wrong kind of value");
+    if (version >= 3) {
+      const wrong = yield* sql.unsafe(`SELECT 1 FROM change WHERE NOT (
+        typeof(page) = 'text' AND typeof(time) = 'integer' AND typeof(kind) = 'text' AND typeof(restored) = 'integer'
+        AND typeof(snapshot) IN ('text', 'null') AND typeof(was) IN ('text', 'null') AND typeof(now) IN ('text', 'null')) LIMIT 1`);
+      if (wrong.length > 0) return yield* damaged("a row's history holds the wrong kind of value");
+    }
     const pages = yield* sql<PageNode>`SELECT id, parent, position, created_at AS createdAt, deleted_at AS deletedAt FROM page`;
     if (pages.some((page) => !PAGE_ID.test(page.id))) return yield* damaged("a page id is not valid");
     if (hasLoop(pages)) return yield* damaged("a page is inside itself");
@@ -142,16 +176,16 @@ const docText = (doc: string) => {
 };
 
 /**
- * Copies a format 1 notes.db to notes.db.v1.bak beside it, or notes.db.v1.2.bak and so on: an older
- * copy is never overwritten. The copy must open as a good format 1 notebook, or nothing goes on.
+ * Copies a notes.db of an older format, say 1, to notes.db.v1.bak beside it, or notes.db.v1.2.bak and so on:
+ * an older copy is never overwritten. The copy must open as a good notebook of that format, or nothing goes on.
  * Runs inside the upgrade transaction after its first read, so no other app can write in between.
  */
-const backUp = (file: string) =>
+const backUp = (file: string, version: number) =>
   Effect.gen(function* () {
     const copy = yield* Effect.try({
       try: () => {
         for (let n = 1; ; n++) {
-          const name = `${file}.v1${n === 1 ? "" : `.${n}`}.bak`;
+          const name = `${file}.v${version}${n === 1 ? "" : `.${n}`}.bak`;
           try {
             copyFileSync(file, name, constants.COPYFILE_EXCL);
             return name;
@@ -164,12 +198,12 @@ const backUp = (file: string) =>
     });
     // A short copy can still open as a good notebook, with pages missing at its end.
     const sameSize = statSync(copy, { throwIfNoEntry: false })?.size === statSync(file).size;
-    const version = !sameSize ? -1 : yield* connect(copy, true).pipe(
+    const found = !sameSize ? -1 : yield* connect(copy, true).pipe(
       Effect.flatMap(inspect),
       Effect.scoped,
       Effect.catch(() => Effect.succeed(-1)),
     );
-    if (version !== 1) {
+    if (found !== version) {
       rmSync(copy, { force: true }); // Ours, and not a good copy.
       return yield* refuse("the backup of its notes.db did not read back correctly. Nothing was changed.");
     }
@@ -191,9 +225,10 @@ const migrate = (sql: SqliteClient.SqliteClient, file: string) =>
       yield* sql`INSERT INTO page (id, parent, position, title, icon, doc, text, created_at, updated_at)
         VALUES (${crypto.randomUUID()}, NULL, 0, '', 'doc', ${doc}, ${docText(doc)}, ${time}, ${time})`;
       if (old) yield* sql`DROP TABLE note`;
-    } else yield* backUp(file);
+    } else yield* backUp(file, version);
 
-    for (const step of TO_FORMAT_2) yield* sql.unsafe(step);
+    // The page table made above is format 1 too.
+    for (const step of STEPS.slice(Math.max(version, 1) - 1).flat()) yield* sql.unsafe(step);
     yield* sql.unsafe(`PRAGMA user_version = ${VERSION}`);
   });
 
@@ -303,6 +338,27 @@ export const openNotebook = (folder: string) =>
     const lastPosition = (pages: readonly Page[], parent: string | null) =>
       Math.max(-1, ...pages.filter((page) => page.parent === parent).map((page) => page.position)) + 1;
 
+    /** Adds an entry to a row's history, in the same transaction as the change itself. `column` is as that row's database sees it. */
+    const record = (page: string, kind: Change["kind"], was: unknown, now: unknown, column: Side | null, restored: boolean) =>
+      sql`INSERT INTO change (page, time, kind, restored, snapshot, was, now)
+        VALUES (${page}, ${Date.now()}, ${kind}, ${restored ? 1 : 0}, ${toJson(column)}, ${toJson(was)}, ${toJson(now)})`;
+    /** The entry that another edit of the title or the notes still belongs to. A restored one stands on its own. */
+    const recent = (page: string, kind: "title" | "notes") =>
+      Effect.map(sql<StoredChange>`SELECT * FROM change WHERE page = ${page} AND kind = ${kind} ORDER BY id DESC LIMIT 1`, ([last]) =>
+        // Either way: after the clock was set back, a time far ahead must not swallow every edit until then.
+        last && last.restored === 0 && Math.abs(Date.now() - last.time) < MERGE_FOR ? last : undefined,
+      );
+    const recordTitle = (page: Page, title: string, restored: boolean) =>
+      Effect.gen(function* () {
+        const was = oneLine(page.title);
+        if (was === title) return;
+        const last = restored ? undefined : yield* recent(page.id, "title");
+        const entry = last && readChange(last);
+        if (entry?.kind !== "title") yield* record(page.id, "title", was, title, null, restored);
+        else if (entry.was === title) yield* sql`DELETE FROM change WHERE id = ${entry.id}`; // Back where it started.
+        else yield* sql`UPDATE change SET now = ${toJson(title)} WHERE id = ${entry.id}`;
+      });
+
     const open = (id: string) =>
       Effect.gen(function* () {
         yield* findAlive(id);
@@ -321,6 +377,11 @@ export const openNotebook = (folder: string) =>
             const { pages, page } = yield* find(id);
             const text = pageText(words, valuesText(pages, page));
             const now = Date.now();
+            if (isRow(pages, page)) {
+              yield* recordTitle(page, oneLine(title), false);
+              const stored = (yield* sql<{ doc: string }>`SELECT doc FROM page WHERE id = ${id}`)[0]!.doc;
+              if (!sameDoc(stored, doc) && !(yield* recent(id, "notes"))) yield* record(id, "notes", null, null, null, false);
+            }
             yield* sql`UPDATE page SET title = ${oneLine(title)}, doc = ${doc}, text = ${text}, updated_at = ${now} WHERE id = ${id}`;
             return now;
           }),
@@ -353,13 +414,15 @@ export const openNotebook = (folder: string) =>
     const update = (
       id: string,
       next: { title?: string; icon?: string; cover?: string | null; favorite?: boolean },
+      restored = false,
     ) =>
       Effect.gen(function* () {
-        const { page } = yield* findAlive(id);
+        const { pages, page } = yield* findAlive(id);
         const { title, icon, cover, favorite } = { ...page, ...next };
         if (!Object.hasOwn(PAGE_ICONS, icon)) return yield* refuse("this icon does not exist.");
         if (cover !== null && !Object.hasOwn(COVERS, cover)) return yield* refuse("this cover does not exist.");
         const edited = next.title !== undefined || next.icon !== undefined || next.cover !== undefined;
+        if (isRow(pages, page)) yield* recordTitle(page, oneLine(title), restored);
         yield* sql`UPDATE page SET title = ${oneLine(title)}, icon = ${icon}, cover = ${cover}, favorite = ${favorite ? 1 : 0},
           updated_at = ${edited ? Date.now() : page.updatedAt} WHERE id = ${id}`;
       });
@@ -385,13 +448,11 @@ export const openNotebook = (folder: string) =>
 
     /** The schema of a database that can be shown. */
     const databaseOf = (page: Page) => {
-      const schema = readSchema(page.schema);
-      return schema === null || schema === "unreadable"
-        ? refuse(schema === null ? "this page is not a database." : "this database cannot be shown.")
-        : Effect.succeed(schema);
+      const schema = schemaIn(page);
+      return typeof schema === "string" ? refuse(schema) : Effect.succeed(schema);
     };
 
-    const setCell = (id: string, column: string, value: Cell) =>
+    const setCell = (id: string, column: string, value: Cell, restored = false) =>
       Effect.gen(function* () {
         const { pages, page } = yield* findAlive(id);
         const database = pageById(pages, page.parent);
@@ -405,6 +466,8 @@ export const openNotebook = (folder: string) =>
         if (value !== null && !fits(value, at)) return yield* refuse(`this value does not fit the column ${at.name}.`);
         // Writing would replace values that only look empty because this app cannot read them.
         if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are.");
+        const [was, now] = [shownIn(readProps(page.props)[column], at), shownIn(value, at)];
+        if (!looksSame(was, now)) yield* record(id, "value", was, now, snapshotOf(at, was, now), restored);
         const values = withCell(page.props, column, value);
         const { doc } = (yield* sql<{ doc: string }>`SELECT doc FROM page WHERE id = ${id}`)[0]!;
         yield* sql`UPDATE page SET props = ${writeProps(values)}, text = ${pageText(docText(doc), propsText(values, columns))},
@@ -415,36 +478,30 @@ export const openNotebook = (folder: string) =>
      * Adds or removes one link, on the main side: `row` holds the list, `other` is the linked row.
      * Only that one id changes, so links to rows in the trash and ids this app does not know stay as they are.
      */
-    const setLink = (row: string, column: string, other: string, on: boolean) =>
+    const setLink = (row: string, column: string, other: string, on: boolean, restored = false) =>
       Effect.gen(function* () {
-        // Removing also works on a row in the trash, as the other side still lists that link with Remove.
-        const { pages, page } = yield* (on ? findAlive(row) : find(row));
-        const database = pageById(pages, page.parent);
-        if (page.props == null || !database) return yield* refuse("this page is not a row of a database.");
-        if (!isAlive(pages, database)) return yield* refuse("this database is in the trash.");
-        const at = (yield* databaseOf(database)).columns.find((each) => each.id === column && each.type === "relation");
-        if (!at) return yield* refuse("this link column no longer exists.");
-        if (on) {
-          // Taking a link away asks nothing of the other row: it may be in the trash, gone, or no longer a row.
-          const linked = pages.find((each) => each.id === other);
-          if (!linked) return yield* refuse("the row to link no longer exists.");
-          if (!isAlive(pages, linked)) return yield* refuse("the row to link is in the trash.");
-          if (linked.parent !== at.target || linked.props == null) return yield* refuse(`this row is not in the database that ${nameOf(at)} links to.`);
-          yield* databaseOf(pageById(pages, at.target)!); // Not into one that this app cannot read, which shows no links.
-        }
-        if (!canReadProps(page.props)) return yield* refuse("this row's values cannot be read, so they were left as they are."); // As in setCell.
-        const next = withLink(page.props, column, other, on);
-        if (!next) return yield* refuse(`the links of ${nameOf(at)} in this row cannot be read, so they were left as they are.`);
-        const props = writeProps(next);
-        if (props === writeProps(readProps(page.props))) return; // Already so: nothing is written, not even the time.
+        const pages = yield* list;
+        const plan = linkPlan(pages, row, column, other, on);
+        if (typeof plan === "string") return yield* refuse(plan);
+        const { page, database, at, done } = plan;
+        if (done) return; // Already so: nothing is written, not even the time.
+        const props = writeProps(withLink(page.props, column, other, on)!);
         // The search text stays: links are not part of it.
         yield* sql`UPDATE page SET props = ${props}, updated_at = ${Date.now()} WHERE id = ${row}`;
+
+        /** The change as one of the two rows sees it. Each keeps its own entry, so deleting one row forever leaves the other's history whole. */
+        const recordLink = (to: string, linked: Linked, side: Side) => record(to, "link", on ? null : linked, on ? linked : null, side, restored);
+        const linked = pageById(pages, other);
+        yield* recordLink(row, { id: other, title: linked?.title ?? "" }, snapshotOf(at));
+        if (linked?.parent === at.target && linked?.props != null) yield* recordLink(other, { id: row, title: page.title }, otherSide(database, at));
       });
 
     /**
      * Writes a database's columns and tabs. A column whose type changed keeps only the values that fit
      * the new type, in every row, also those in the trash. Values of deleted columns stay in `props`,
-     * so putting the column back (undo) brings them back. Every row's search text follows.
+     * so putting the column back (undo) brings them back. Every row's search text follows. What a change
+     * of type takes away goes into the row's history, also when a Number no longer says what the text did (00912 to 912). A value
+     * that says the same in its new form does not.
      */
     const setSchema = (id: string, next: DatabaseSchema) =>
       Effect.gen(function* () {
@@ -473,6 +530,8 @@ export const openNotebook = (folder: string) =>
           const own = values[index]!;
           for (const [column, { from, to }] of retyped) {
             const value = convert(own[column], from, to);
+            const lost = lostIn(own[column], from, value, to);
+            if (lost) yield* record(row.id, "lost", lost.was, lost.now, snapshotOf(from, lost.was, lost.now), false);
             if (value === undefined) delete own[column];
             else own[column] = value;
           }
@@ -501,6 +560,68 @@ export const openNotebook = (folder: string) =>
         const gone = [id, ...insideOf(pages, id).map((each) => each.id)];
         yield* sql`UPDATE page SET parent = NULL, position = ${lastPosition(pages, null)} WHERE deleted_at IS NOT NULL AND ${sql.in("parent", gone)}`;
         yield* sql`DELETE FROM page WHERE ${sql.in("id", gone)}`;
+      });
+
+    /** What puts an entry's old value back, through the same calls as any other edit, or why that cannot be done now. */
+    const undoOf = (pages: readonly Page[], page: Page, entry: Entry) => {
+      if (!isAlive(pages, page)) return "this page is in the trash.";
+      if (!isRow(pages, page)) return "this page is not a row of a database.";
+      switch (entry.kind) {
+        case "notes":
+          return "the history does not keep the text of notes.";
+        case "lost":
+          return "a value lost to a change of type cannot be put back.";
+        case "title":
+          return oneLine(entry.was) === oneLine(page.title) ? "the row already has this name." : update(page.id, { title: entry.was }, true);
+        case "value": {
+          const { column, was } = entry;
+          const schema = schemaIn(pageById(pages, page.parent)!);
+          if (typeof schema === "string") return schema;
+          const at = schema.columns.find((each) => each.id === column.id);
+          if (!at) return "this column no longer exists.";
+          if (at.type !== column.type) return `the type of ${nameOf(at)} was changed since.`;
+          if (was !== null && !fits(was, at)) return `this value no longer fits the column ${nameOf(at)}.`;
+          if (!canRead(page)) return "this row's values cannot be read, so they were left as they are.";
+          return looksSame(was, shownIn(valuesOf(page)[at.id], at)) ? "the row already has this value." : setCell(page.id, at.id, was, true);
+        }
+        case "link": {
+          const { column, was, now } = entry;
+          const linked = pageById(pages, (was ?? now)!.id);
+          if (!linked) return "the linked row no longer exists.";
+          // The links are always written on the main side, whichever row's history this is.
+          const [row, other] = column.from === undefined ? [page, linked] : [linked, page];
+          const plan = linkPlan(pages, row.id, column.id, other.id, was !== null);
+          if (typeof plan === "string") return plan;
+          if (other.parent !== plan.at.target) return `the linked row is not in the database that ${nameOf(plan.at)} links to.`;
+          return plan.done ? "the link is already as it was." : setLink(row.id, column.id, other.id, was !== null, true);
+        }
+      }
+    };
+
+    // ponytail: reads and checks all of a row's entries each time. Fine for some thousands on one row; after that, read them in parts by id.
+    const history = (id: string) =>
+      Effect.gen(function* () {
+        const { pages, page } = yield* find(id);
+        const stored = yield* sql<StoredChange>`SELECT * FROM change WHERE page = ${id} ORDER BY id DESC`;
+        return stored.flatMap((each): Change[] => {
+          const entry = readChange(each);
+          if (!entry) return [];
+          const { id, time, kind, restored } = entry;
+          const [was, now] = entry.kind === "link" ? [entry.was?.title ?? null, entry.now?.title ?? null] : entry.kind === "notes" ? [null, null] : [entry.was, entry.now];
+          const column = "column" in entry ? entry.column : null;
+          return [{ id, time, kind, restored, column, was, now, restorable: typeof undoOf(pages, page, entry) !== "string" }];
+        });
+      });
+
+    const restoreChange = (id: string, change: number) =>
+      Effect.gen(function* () {
+        const { pages, page } = yield* find(id);
+        const [stored] = yield* sql<StoredChange>`SELECT * FROM change WHERE id = ${change} AND page = ${id}`;
+        const entry = stored && readChange(stored);
+        if (!entry) return yield* refuse("this change is not in the row's history.");
+        const undo = undoOf(pages, page, entry);
+        if (typeof undo === "string") return yield* refuse(undo);
+        yield* undo;
       });
 
     // ponytail: reads every page's text on each search. Fine for thousands of pages; after that,
@@ -537,13 +658,15 @@ export const openNotebook = (folder: string) =>
       open,
       save,
       search,
+      history,
       create: (id: string, parent: string | null) => thenList(create(id, parent)),
-      update: (...args: Parameters<typeof update>) => thenList(update(...args)),
+      update: (id: string, next: Parameters<typeof update>[1]) => thenList(update(id, next)),
       move: (...args: Parameters<typeof move>) => thenList(move(...args)),
       createDatabase: (id: string, parent: string | null) => thenList(createDatabase(id, parent)),
       setSchema: (...args: Parameters<typeof setSchema>) => thenList(setSchema(...args)),
-      setCell: (...args: Parameters<typeof setCell>) => thenList(setCell(...args)),
-      setLink: (...args: Parameters<typeof setLink>) => thenList(setLink(...args)),
+      setCell: (id: string, column: string, value: Cell) => thenList(setCell(id, column, value)),
+      setLink: (row: string, column: string, other: string, on: boolean) => thenList(setLink(row, column, other, on)),
+      restoreChange: (id: string, change: number) => thenList(restoreChange(id, change)),
       trash: (id: string) => thenList(trash(id)),
       restore: (id: string) => thenList(restore(id)),
       remove: (id: string) => thenList(remove(id)),
@@ -551,6 +674,139 @@ export const openNotebook = (folder: string) =>
   }).pipe(Effect.provide(Reactivity.layer), orEngineError(`Cannot open ${folder}`));
 
 export type Notebook = Effect.Success<ReturnType<typeof openNotebook>>;
+
+// ── The history of a row ─────────────────────────────────────────────────────
+/** Edits of a title, and of the notes, this soon after the first one belong to the same entry. */
+const MERGE_FOR = 10 * 60_000;
+
+type StoredChange = { id: number; time: number; kind: string; restored: number; snapshot: string | null; was: string | null; now: string | null };
+/** The other row of a link. The title is kept as it was then, so it can be read when that row is gone. */
+const Linked = Schema.Struct({ id: Schema.String, title: Schema.String });
+type Linked = typeof Linked.Type;
+/** What an entry holds, by its kind. A link's column has `from` when the entry belongs to the row on the other side. */
+const Entry = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("title"), was: Schema.String, now: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("notes") }),
+  Schema.Struct({ kind: Schema.Literals(["value", "lost"]), column: DataColumn, was: Cell, now: Cell }),
+  Schema.Struct({
+    kind: Schema.Literal("link"),
+    column: Schema.Struct({ ...DataColumn.fields, from: Schema.optionalKey(Schema.String) }),
+    was: Schema.NullOr(Linked),
+    now: Schema.NullOr(Linked),
+  }),
+]);
+type Entry = typeof Entry.Type & { id: number; time: number; restored: boolean };
+const decodeEntry = Schema.decodeUnknownSync(Entry);
+
+const toJson = (value: unknown) => (value === null ? null : JSON.stringify(value));
+/** An entry as it was written, or null for one this app cannot read: damaged, or of a kind it does not know. Never throws. */
+const readChange = ({ id, time, kind, restored, ...json }: StoredChange): Entry | null => {
+  const parse = (text: string | null): unknown => (text === null ? null : JSON.parse(text));
+  if (Number.isNaN(new Date(time).getTime())) return null; // No date can hold it, so none can be shown.
+  try {
+    const entry = decodeEntry({ kind, column: parse(json.snapshot), was: parse(json.was), now: parse(json.now) });
+    if (entry.kind === "link" && (entry.column.type !== "relation" || (entry.was === null) === (entry.now === null))) return null;
+    if (entry.kind === "value" || entry.kind === "lost") {
+      const { column, was, now } = entry;
+      if (column.type === "title" || isWorkedOut(column) || [was, now].some((value) => value !== null && !fits(value, column))) return null;
+    }
+    return { ...entry, id, time, restored: restored !== 0 };
+  } catch {
+    return null;
+  }
+};
+
+/** History is kept for the rows of databases only, also of a database that cannot be shown. */
+const isRow = (pages: readonly Page[], page: Page) => page.props != null && pageById(pages, page.parent)?.schema != null;
+
+/** A stored value as its cell shows it: null for an empty one, and for one that does not fit. */
+const shownIn = (value: unknown, column: DataColumn): Cell =>
+  fits(value, column) && value !== "" && !(Array.isArray(value) && value.length === 0) ? value : null;
+/** An unticked checkbox looks the same as one never touched. */
+const looksSame = (a: Cell, b: Cell) => JSON.stringify(a === false ? null : a) === JSON.stringify(b === false ? null : b);
+
+/** A column for an entry: its name and type as they are now, and of its choices only those in `used`. */
+const snapshotOf = <C extends DataColumn>({ choices, ...column }: C, ...used: Cell[]) => {
+  const ids = used.flat();
+  return column.type === "select" || column.type === "multi" ? { ...column, choices: (choices ?? []).filter((choice) => ids.includes(choice.id)) } : column;
+};
+
+/**
+ * What a cell loses when its column goes from one type to another, or null. `value` is what is left of it.
+ * `now` is what the old type can still show of that: the choice that Multi-select to Select keeps, or for a
+ * Text the number it became, when that reads differently (00912, 0x10, more digits than a number holds).
+ */
+const lostIn = (old: unknown, from: DataColumn, value: Cell | undefined, to: DataColumn): { was: Cell; now: Cell } | null => {
+  const was = shownIn(old, from);
+  if (was === null || was === false) return null;
+  if (value === undefined) return { was, now: null };
+  if (to.type === "number") {
+    // "1,180.50" is 1180.5: commas and zeros at the end of the decimals say nothing.
+    let text = wordsOf(was, from).join().trim().replace(/,/g, "");
+    if (/^[^.]*\.\d*$/.test(text)) {
+      let end = text.length; // Counted back by hand: a pattern for the last zeros takes very long on a long text.
+      while (text[end - 1] === "0") end--;
+      text = text.slice(0, text[end - 1] === "." ? end - 1 : end);
+    }
+    return text === String(value) ? null : { was, now: from.type === "text" || from.type === "url" ? String(value) : null };
+  }
+  if (from.type !== "multi" || to.type !== "select") return null;
+  const now = [value as string];
+  const kept = wordsOf(now, from);
+  return wordsOf(was, from).every((word) => kept.includes(word)) ? null : { was, now };
+};
+
+/** Whether two documents say the same. The editor may write the same one with its keys in another order. */
+const sameDoc = (stored: string, doc: string) => {
+  if (stored === doc) return true;
+  try {
+    return Bun.deepEquals(JSON.parse(stored), JSON.parse(doc));
+  } catch {
+    return false; // The stored one cannot be read, so this is a change.
+  }
+};
+
+/** The columns and tabs of a database that can be shown, or why there are none. */
+const schemaIn = (page: Page): DatabaseSchema | string => {
+  const schema = schemaOf(page);
+  return schema === null ? "this page is not a database." : schema === "unreadable" ? "this database cannot be shown." : schema;
+};
+
+const readable = new WeakMap<Page, boolean>();
+/** `canReadProps` of a row, asked once: a row's history asks it for every entry. */
+const canRead = (page: Page) => {
+  let found = readable.get(page);
+  if (found === undefined) readable.set(page, (found = page.props != null && canReadProps(page.props)));
+  return found;
+};
+
+/** Where one link would be added or removed, and whether that is `done` already. Or why it cannot be. */
+const linkPlan = (pages: readonly Page[], row: string, column: string, other: string, on: boolean) => {
+  const page = pageById(pages, row);
+  if (!page) return "this page no longer exists.";
+  // Removing also works on a row in the trash, as the other side still lists that link with Remove.
+  if (on && !isAlive(pages, page)) return "this page is in the trash.";
+  const database = pageById(pages, page.parent);
+  if (page.props == null || !database) return "this page is not a row of a database.";
+  if (!isAlive(pages, database)) return "this database is in the trash.";
+  const schema = schemaIn(database);
+  if (typeof schema === "string") return schema;
+  const at = schema.columns.find((each) => each.id === column && each.type === "relation");
+  if (!at) return "this link column no longer exists.";
+  if (on) {
+    // Taking a link away asks nothing of the other row: it may be in the trash, gone, or no longer a row.
+    const linked = pageById(pages, other);
+    if (!linked) return "the row to link no longer exists.";
+    if (!isAlive(pages, linked)) return "the row to link is in the trash.";
+    if (linked.parent !== at.target || linked.props == null) return `this row is not in the database that ${nameOf(at)} links to.`;
+    const target = schemaIn(pageById(pages, at.target)!); // Not into one that this app cannot read, which shows no links.
+    if (typeof target === "string") return target;
+  }
+  if (!canRead(page)) return "this row's values cannot be read, so they were left as they are."; // As in setCell.
+  const links = valuesOf(page)[column] ?? [];
+  if (!isIdList(links)) return `the links of ${nameOf(at)} in this row cannot be read, so they were left as they are.`;
+  return { page, database, at, done: links.includes(other) === on };
+};
 
 /** A row's values as search text, read with its database's columns. "" for any other page. */
 const valuesText = (pages: readonly Page[], page: Page) => {
@@ -648,4 +904,5 @@ const columnProblem = (pages: readonly Page[], database: Page, before: DatabaseS
   return null;
 };
 
-const oneLine = (title: string) => title.replace(/\s*[\r\n]+\s*/g, " ").trim();
+/** Every run of white space with a line break in it becomes one space. In two steps, as one pattern for it takes very long on a long run. */
+const oneLine = (title: string) => title.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? " " : run)).trim();

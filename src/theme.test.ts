@@ -101,11 +101,11 @@ test("text, outlines and buttons can be seen with every theme", () => {
     const stops = value.match(/rgb\([^)]+\)/g)!.map((stop) => over(stop, "#000000"));
     return stops.flatMap((stop, at) => (at === 0 ? [stop] : [over(`rgb(${[1, 3, 5].map((from) => Number.parseInt(stop.slice(from, from + 2), 16)).join(" ")} / 0.5)`, stops[at - 1]!), stop]));
   };
-  /** Two see-through plates of the same black or white, as one. */
+  /** Two see-through plates as one. */
   const stacked = (below: string, above: string) => {
-    const [alpha, more] = [parts(below)[3]!, parts(above)[3]!];
-    expect(parts(below).slice(0, 3)).toEqual(parts(above).slice(0, 3));
-    return `rgb(${parts(below).slice(0, 3).join(" ")} / ${1 - (1 - alpha) * (1 - more)})`;
+    const [under, on] = [parts(below), parts(above)];
+    const alpha = 1 - (1 - under[3]!) * (1 - on[3]!);
+    return `rgb(${[0, 1, 2].map((at) => (on[at]! * on[3]! + under[at]! * under[3]! * (1 - on[3]!)) / alpha).join(" ")} / ${alpha})`;
   };
   const STATES = ["hover", "raise", "soft", "box"];
   let turn = 0;
@@ -136,6 +136,12 @@ test("text, outlines and buttons can be seen with every theme", () => {
               const box = tokens["--ground-box"]!;
               const card = passed(tokens["--ground-over"]!).flatMap((stop) => [box, stacked(box, tokens["--ground-field"]!)].map((plate) => light(stop, noise, plate)));
               for (const each of ["text", "muted", "danger", "accent"]) checkLight(`${name} card ${each}`, light(tokens[`--ground-${each}`]!), card, 4.5);
+              // The chosen one of Details and History, on a box: a field where the ground is light, else raised.
+              if (tokens["--ground-scheme"] === "dark") {
+                const chosen = passed(tokens["--ground-over"]!).map((stop) => light(stop, noise, stacked(box, tokens["--raise"]!)));
+                checkLight(`${name} chosen tab`, light(tokens["--ground-text"]!), chosen, 4.5);
+                checkLight(`${name} chosen tab ring`, light(tokens["--ground-ring"]!), chosen, 3);
+              }
               for (const each of ["ctl", "ring", "fill"]) checkLight(`${name} card ${each}`, light(tokens[`--ground-${each}`]!), card, 3);
             } else for (const each of ["text", "muted"] as const) checkLight(`${name} grey ground ${each}`, light(tokens[`--ground-${each}`] ?? greys[each]), [light(greys.ground, noise), light(greys.ground, noise, dark ? "rgb(255 255 255 / 0.08)" : "rgb(0 0 0 / 0.06)")], 4.5);
             // The page: the wash and half the grain lie over the text and what is under it.
