@@ -224,6 +224,10 @@ test("settings are remembered, and old or damaged files still work", async () =>
   for (const [text, shown, theme, lastPage] of [
     [{ folder }, initial, grey, null],
     [{ folder, look: "yellow", accent: "gold", theme: 3, sidebarWidth: 9999, lastPage: {} }, { ...initial, sidebarWidth: 380 }, grey, null],
+    [{ folder, panelWidth: 340 }, { ...initial, panelWidth: 340 }, grey, null],
+    [{ folder, panelWidth: 9999 }, { ...initial, panelWidth: 600 }, grey, null],
+    [{ folder, panelWidth: -1 }, { ...initial, panelWidth: 200 }, grey, null],
+    [{ folder, panelWidth: "340" }, initial, grey, null],
     [{ folder, ...old }, settings, { look, accent: "teal" }, "x"],
     [{ folder, ...old, look: "grey" }, settings, { look: PLAIN, accent: "teal" }, "x"], // Looks of the first versions.
     [{ folder, ...old, look: null }, settings, { look: PLAIN, accent: "teal" }, "x"],
@@ -242,6 +246,13 @@ test("settings are remembered, and old or damaged files still work", async () =>
   await session(root, null, (client) => Effect.andThen(client.saveSettings({ ...settings, theme: "light" }), client.saveLastPage({ folder, id: "y" })));
   const state = await session(root, null, (client) => client.load());
   expect([state.folder, state.settings, state.lastPage]).toEqual([folder, { ...settings, theme: "light" }, "y"]);
+
+  // The panel's own width can be taken away again, also on disk.
+  await session(root, null, (client) => client.saveSettings({ ...settings, panelWidth: 340 }));
+  expect(JSON.parse(readFileSync(file, "utf8")).panelWidth).toBe(340);
+  await session(root, null, (client) => client.saveSettings(settings));
+  expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ ...settings, folder, projects: [{ folder, lastPage: "y" }] });
+  expect(readFileSync(file, "utf8")).not.toContain("panelWidth");
 
   // Nor can the page save what would end up in a stylesheet.
   for (const wrong of [{ colours: ["red"] }, { colours: [] }, { colours: Array(4).fill("#000000") }, { strength: 101 }, { grain: Number.NaN }])

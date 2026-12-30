@@ -55,10 +55,26 @@ export const heldText = (pages: readonly Page[], database: string, column: strin
 };
 
 /** The schema with a column turned into a formula or a link. Ticks left from its last type are choices, not results. */
-export const turnInto = ({ columns, tabs }: DatabaseSchema, next: Column): DatabaseSchema => {
+export const turnInto = ({ columns, tabs, ...rest }: DatabaseSchema, next: Column): DatabaseSchema => {
   const clean = <T extends Tab>(tab: T): T => ({ ...tab, filter: Object.fromEntries(Object.entries(tab.filter).filter(([each]) => each !== next.id)) });
-  return { columns: columns.map((each) => (each.id === next.id ? next : each)), tabs: { table: clean(tabs.table), board: clean(tabs.board), calendar: clean(tabs.calendar) } };
+  return { ...rest, columns: columns.map((each) => (each.id === next.id ? next : each)), tabs: { table: clean(tabs.table), board: clean(tabs.board), calendar: clean(tabs.calendar) } };
 };
+
+const WIDTHS: Record<Column["type"], number | null> = { title: null, text: 180, url: 180, number: 128, select: 118, multi: 170, date: 126, checkbox: 96, relation: 170, formula: 128 };
+/** How narrow and how wide a column can be. The Name column takes all the room that is left, so in a wide window it starts far wider than the others may get. */
+export const widthLimits = (type: Column["type"]) => (type === "title" ? { min: 140, max: 4000 } : { min: 80, max: 800 });
+export const fitWidth = (type: Column["type"], width: number) => {
+  const { min, max } = widthLimits(type);
+  return Math.round(Math.min(max, Math.max(min, width)));
+};
+/** Column widths by id. Null: the normal width. */
+export type Widths = Readonly<Record<string, number | null>>;
+/** The width of each column. Null: the Name column takes the room that is left. */
+export const widthsOf = (columns: readonly Column[], widths: Widths = {}) =>
+  columns.map(({ id, type }) => {
+    const own = widths[id] ?? null;
+    return own === null ? WIDTHS[type] : fitWidth(type, own);
+  });
 
 /** The column a Board groups by (a Select) or a Calendar places rows by (a Date). Null `by`: the first such column; a gone one: none. */
 export const byColumn = (schema: DatabaseSchema, tab: Tab, type: "select" | "date") => {

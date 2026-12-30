@@ -517,6 +517,12 @@ test("a theme is saved once when its panel closes, before another notebook opens
   for (const strength of [10, 20, 30]) tried(strength);
   await store.changeSettings({ sidebarWidth: 300 });
   expect([saves, onDisk.sidebarWidth]).toEqual([0, 300]); // Not at every move, nor with the settings of the whole app.
+  await store.changeSettings({ panelWidth: 340 });
+  await store.changeSettings({ sidebarWidth: 260 });
+  expect(onDisk).toEqual({ ...settings, panelWidth: 340 });
+  await store.changeSettings({ panelWidth: null });
+  expect(onDisk).toEqual(settings); // Without the key: undefined cannot be sent.
+  expect(onDisk).not.toHaveProperty("panelWidth");
   await store.keepTheme();
   await store.keepTheme();
   expect([saves, themeOnDisk.look.strength]).toEqual([1, 30]);

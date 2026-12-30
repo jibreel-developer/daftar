@@ -790,9 +790,11 @@ export const linkProblem = (id: string) =>
 
 /* ---------- this Mac ---------- */
 
-/** Gives null once they are on disk, else what went wrong. */
-export const changeSettings = async (change: Partial<Settings>) => {
-  const settings = { ...state.settings, ...change };
+/** Gives null once they are on disk, else what went wrong. A `panelWidth` of null takes the chosen one away. */
+export const changeSettings = async ({ panelWidth, ...change }: Partial<Omit<Settings, "panelWidth">> & { panelWidth?: number | null }) => {
+  const { panelWidth: before = null, ...rest } = state.settings;
+  const width = panelWidth === undefined ? before : panelWidth;
+  const settings: Settings = { ...rest, ...change, ...(width !== null && { panelWidth: width }) };
   set({ settings });
   try {
     await call((client) => client.saveSettings(settings));

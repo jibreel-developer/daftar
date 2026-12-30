@@ -59,7 +59,9 @@ export function Sidebar() {
   const folder = useStore((state) => state.folder);
   const from = useRef(folder);
   const leaving = useStore((state) => state.locked === "all"); // Another project can still be chosen below.
-  const [width, setWidth] = useState(sidebarWidth);
+  /** The width while its edge is dragged. */
+  const [held, hold] = useState<number | null>(null);
+  const width = held ?? sidebarWidth;
   const wantsTheme = useRef(false);
   // Only once the menu is gone and has given the focus back: the panel would take that for a click elsewhere and close.
   const openTheme = () => {
@@ -76,7 +78,7 @@ export function Sidebar() {
         // Not on what has a use of its own, nor in a menu that was opened from here: React passes its events on to the sidebar.
         onContextMenu={(event) => {
           const at = event.target as HTMLElement;
-          if (!event.currentTarget.contains(at) || at.closest("button, .row, #grip")) event.preventDefault();
+          if (!event.currentTarget.contains(at) || at.closest("button, .row, .grips")) event.preventDefault();
         }}
       >
         <aside id="side" aria-label="Sidebar" style={{ width }}>
@@ -124,7 +126,7 @@ export function Sidebar() {
             </DropdownMenu>
           </div>
           <Switcher width={width} />
-          <Grip width={width} setWidth={setWidth} />
+          <Grip label="Sidebar width" limits={SIDEBAR} width={width} hold={hold} keep={(next) => void changeSettings({ sidebarWidth: next ?? SIDEBAR.initial })} />
         </aside>
       </ContextMenuTrigger>
       <ContextMenuContent aria-label="Sidebar" onCloseAutoFocus={openTheme}>
@@ -160,41 +162,69 @@ function NewMenu({ children }: { children: ReactNode }) {
   );
 }
 
-/** The sidebar's edge. Drag it, use the arrow keys, or double-click for the normal width. */
-function Grip({ width, setWidth }: { width: number; setWidth: (width: number) => void }) {
+type GripProps = {
+  label: string;
+  limits: { min: number; max: number };
+  width: number;
+  /** On the left edge of what it makes wider, not on the right one. */
+  left?: boolean;
+  /** How wide there is room for now. */
+  room?: () => number;
+  /** Shows a width that is not saved yet. Null: the saved one again. */
+  hold: (width: number | null) => void;
+  /** Saves a width. Null: the normal one. */
+  keep: (width: number | null) => void;
+};
+/** The edge of the sidebar, or of an open row's panel. Drag it, use the arrow keys, or double-click for the normal width. */
+export function Grip({ label, limits, width, left = false, room = () => limits.max, hold, keep }: GripProps) {
   const [held, setHeld] = useState(false);
-  const fit = (next: number) => Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, next)));
-  const keep = (next: number) => {
-    setWidth(next);
-    changeSettings({ sidebarWidth: next });
+  /** The room there was when it got the focus: the box can be narrower than its width says. */
+  const [most, setMost] = useState(limits.max);
+  const from = useRef<{ x: number; width: number; max: number; to: number } | null>(null);
+  const outward = left ? -1 : 1;
+  const fit = (next: number, max: number) => Math.round(Math.max(limits.min, Math.min(limits.max, max, next)));
+  /** Of the box it is in: a small window can hold that narrower than the width it was given. */
+  const wide = (grip: HTMLElement) => Math.round(grip.parentElement!.getBoundingClientRect().width);
+  const end = (save: boolean) => {
+    const now = from.current;
+    from.current = null;
+    setHeld(false);
+    if (save && now && now.to !== now.width) keep(now.to);
+    hold(null);
   };
   return (
     <div
-      id="grip"
-      className={cn(held && "on")}
+      className={cn("grips", NO_DRAG, left && "left", held && "on")}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Sidebar width"
-      aria-valuemin={SIDEBAR.min}
-      aria-valuemax={SIDEBAR.max}
-      aria-valuenow={width}
+      aria-label={label}
+      aria-valuemin={limits.min}
+      aria-valuemax={limits.max}
+      aria-valuenow={Math.min(width, most)}
       tabIndex={0}
+      onFocus={() => setMost(room())}
       onPointerDown={(event) => {
+        if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
+        const now = wide(event.currentTarget);
+        from.current = { x: event.clientX, width: now, max: room(), to: now };
         setHeld(true);
       }}
-      onPointerMove={(event) => held && setWidth(fit(event.clientX))}
-      onLostPointerCapture={() => {
-        setHeld(false);
-        keep(width);
+      onPointerMove={({ clientX }) => {
+        const now = from.current;
+        if (now) hold((now.to = fit(now.width + (clientX - now.x) * outward, now.max)));
       }}
-      onDoubleClick={() => keep(SIDEBAR.initial)}
+      onPointerCancel={() => end(false)}
+      onLostPointerCapture={() => end(true)}
+      onDoubleClick={() => keep(null)}
       onKeyDown={(event) => {
         const by = { ArrowLeft: -16, ArrowRight: 16 }[event.key];
         if (!by) return;
         event.preventDefault();
-        keep(fit(width + by));
+        const now = wide(event.currentTarget);
+        const next = fit(now + by * outward, room());
+        if (next !== now && !from.current) keep(next);
       }}
     />
   );

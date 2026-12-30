@@ -26,6 +26,8 @@ export const Settings = Schema.Struct({
   /** Light or dark, for the whole app. A look can choose otherwise for the sidebar. */
   theme: Schema.Literals(["system", "light", "dark"]),
   sidebarWidth: Schema.Finite,
+  /** The width of an open row's panel. Without it, the panel is as wide as the sidebar. */
+  panelWidth: Schema.optionalKey(Schema.Finite),
   sidebarOpen: Schema.Boolean,
 });
 export type Settings = typeof Settings.Type;
@@ -87,6 +89,8 @@ export type Tab = typeof Tab.Type;
 export const DatabaseSchema = Schema.Struct({
   columns: Schema.Array(Column),
   tabs: Schema.Struct({ table: Tab, board: Tab, calendar: Tab }),
+  /** The Table's column widths in px, by column id, also for the other side of a link. Without one a column has its normal width. */
+  widths: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 });
 export type DatabaseSchema = typeof DatabaseSchema.Type;
 /**

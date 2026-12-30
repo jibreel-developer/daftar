@@ -1,7 +1,8 @@
-import { Component, type ReactNode, useRef } from "react";
+import { Component, type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Page } from "../api.ts";
 import { ancestorsOf, COVERS, type Cover, isAlive, PAGE_ICONS, pageById } from "../pages.ts";
+import { PANEL } from "../sidebar.ts";
 import { cn } from "./cn.ts";
 import { PropList } from "./database/Cells.tsx";
 import { schemaOf, shownColumns } from "./database/data.ts";
@@ -13,6 +14,7 @@ import { shown } from "./keys.ts";
 import { messageOf } from "./saver.ts";
 import {
   changePage,
+  changeSettings,
   databaseOf,
   isDatabase,
   newPage,
@@ -28,6 +30,7 @@ import {
   trashPage,
   useStore,
 } from "./store.ts";
+import { Grip } from "./Sidebar.tsx";
 import { Title, title } from "./Title.tsx";
 import { Button, IconButton } from "./ui/button.tsx";
 import {
@@ -218,7 +221,7 @@ function RowPanel({ row, database, open, inert }: { row: Page; database: Page; o
     if (next) void openRow(next.id);
   };
   return (
-    <aside id="panel" aria-label="Row details" inert={inert}>
+    <Panel inert={inert}>
       <div className="bar electrobun-webkit-app-region-drag">
         <IconButton icon="up" label="Previous row" className={NO_DRAG} disabled={at <= 0} onClick={() => step(-1)} />
         <IconButton icon="down" label="Next row" className={NO_DRAG} disabled={at < 0 || at >= rows.length - 1} onClick={() => step(1)} />
@@ -237,6 +240,25 @@ function RowPanel({ row, database, open, inert }: { row: Page; database: Page; o
           <RowBody row={row} database={database} open={open} />
         </Guard>
       </div>
+    </Panel>
+  );
+}
+
+/** Only this is drawn again while its edge is dragged, not the row in it. */
+function Panel({ inert, children }: { inert: boolean; children: ReactNode }) {
+  const chosen = useStore((state) => state.settings.panelWidth ?? state.settings.sidebarWidth);
+  const [held, hold] = useState<number | null>(null);
+  const width = held ?? chosen;
+  const panel = useRef<HTMLElement>(null);
+  /** With what the page beside it can give away. */
+  const room = () => {
+    const page = document.getElementById("col")!;
+    return panel.current!.offsetWidth + page.offsetWidth - Number.parseFloat(getComputedStyle(page).minWidth);
+  };
+  return (
+    <aside ref={panel} id="panel" aria-label="Row details" inert={inert} style={{ width }}>
+      {children}
+      <Grip left label="Row details width" limits={PANEL} width={width} room={room} hold={hold} keep={(next) => void changeSettings({ panelWidth: next })} />
     </aside>
   );
 }

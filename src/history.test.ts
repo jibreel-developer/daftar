@@ -157,6 +157,7 @@ test("every way to write a row leaves an entry for each difference, and none wit
       expect(yield* step("restoreChange", job, title.id)).toBe(1);
 
       expect(yield* step("setSchema", jobs, as("text", { name: "Renamed" }))).toBe(0);
+      expect(yield* step("setSchema", jobs, { ...schema, widths: { text: 240 } })).toBe(0);
       expect(yield* step("setSchema", jobs, without("number"))).toBe(0);
       expect(yield* step("setSchema", jobs, schema)).toBe(0);
       expect(yield* step("setSchema", jobs, as("multi", { type: "select" }))).toBe(1); // Keeps A, loses B.

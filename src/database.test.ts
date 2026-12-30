@@ -126,6 +126,7 @@ test("a deleted column keeps its values, so putting it back brings them back", (
       pages = yield* notes.restore(row);
       expect(rowsOf(pages, DB).map((each) => each.id)).toEqual([row]);
       expect(yield* hits(notes, "done")).toEqual([row]);
+      expect(schemaOf(yield* notes.setSchema(DB, { ...schema, widths: { [status.id]: 240 } }), DB).widths).toEqual({ [status.id]: 240 });
     }),
   ));
 

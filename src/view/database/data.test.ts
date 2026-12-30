@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Column, DatabaseSchema, Page, Tab } from "../../api.ts";
-import { schemaOf, valuesOf, writeProps, writeSchema } from "../../pages.ts";
-import { columnIn, filtersOf, linksOf, resultOf, sameLinks, sameResults, shownColumns, shownRows } from "./data.ts";
+import { readSchema, schemaOf, valuesOf, writeProps, writeSchema } from "../../pages.ts";
+import { columnIn, filtersOf, linksOf, resultOf, sameLinks, sameResults, shownColumns, shownRows, turnInto, widthsOf } from "./data.ts";
 
 const TODAY = "2026-12-23";
 const none: Tab = { filter: {}, sort: null, by: null };
@@ -63,6 +63,18 @@ test("rows are filtered, sorted and searched by what formulas give", () => {
   expect(ids({}, " BIG ")).toBe("ae");
   expect(ids({}, "zero")).toBe(""); // The words of an error are not found.
   expect(ids({ filter: { big: [true] }, sort: { column: "share", desc: false } }, "big")).toBe("ea");
+});
+
+test("column widths are kept with the schema, through a change into a formula, and kept in bounds", () => {
+  const widths = { qty: 200, note: 1e9, side: 90 };
+  expect(readSchema(writeSchema({ ...schema, widths }))).toEqual({ ...schema, widths });
+  expect(readSchema(writeSchema(schema))).toEqual(schema); // As written before there were widths.
+  expect(turnInto({ ...schema, widths }, formula("note", "1")).widths).toEqual(widths);
+  expect(turnInto(schema, formula("note", "1"))).not.toHaveProperty("widths");
+  const at = (widths?: Record<string, number | null>) => widthsOf([schema.columns[0]!, schema.columns[1]!, schema.columns.at(-1)!], widths);
+  expect(at()).toEqual([null, 128, 180]);
+  expect(at({ name: null, qty: null, note: 90 })).toEqual([null, 128, 90]);
+  expect(at({ name: -5, qty: 0.4, note: 1e9 })).toEqual([140, 80, 800]);
 });
 
 /** Jobs with a link to Customers. `back` is the name of the other side; `more` changes the Customers page. */

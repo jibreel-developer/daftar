@@ -279,7 +279,8 @@ export const handlers = (host: Host) =>
             orEngineError("Cannot remember this page"),
           ),
         saveSettings: (next) =>
-          Effect.suspend(() => remember({ ...settings, ...next })).pipe(orEngineError("Cannot remember this setting")),
+          // Not over the old ones: a setting that is left out goes away.
+          Effect.suspend(() => remember({ folder: settings.folder, projects: settings.projects, ...next })).pipe(orEngineError("Cannot remember this setting")),
 
         openPage: ({ folder, id }) => inNotebook("Cannot open the page", folder, (notes) => notes.open(id)),
         savePage: ({ folder, id, title, doc }) => inNotebook("Not saved", folder, (notes) => notes.save(id, title, doc)),

@@ -695,7 +695,7 @@
     padding-left: calc(var(--d) * 16px + 48px);
     line-height: 24px;
   }
-  #grip {
+  .grips {
     position: absolute;
     top: 0;
     right: -4px;
@@ -704,7 +704,11 @@
     cursor: col-resize;
     z-index: 6; /* Over a cover. */
   }
-  #grip::after {
+  .grips.left {
+    right: auto;
+    left: -4px;
+  }
+  .grips::after {
     content: "";
     position: absolute;
     inset: 20px 3px; /* The straight part of the page's edge. */
@@ -712,12 +716,12 @@
     opacity: 0;
     transition: opacity 120ms;
   }
-  #grip:hover::after,
-  #grip:focus-visible::after,
-  #grip.on::after {
+  :is(.grips, .rsz):hover::after,
+  :is(.grips, .rsz):focus-visible::after,
+  :is(.grips, .rsz).on::after {
     opacity: 1;
   }
-  #grip:focus-visible {
+  :is(.grips, .rsz):focus-visible {
     outline: none;
   }
 
@@ -2123,6 +2127,7 @@
     width: 22px;
   }
   .props {
+    container: props / inline-size;
     padding-block: 2px;
     font-size: 15px;
   }
@@ -2160,6 +2165,39 @@
     flex-direction: column;
     align-items: flex-end;
     justify-content: center;
+  }
+  /* A date stays on one line, and a choice gets as much room: a long label gives way, down to its first letters. */
+  @container props (width > 190px) {
+    .props > div:has(> dd > button.cell) {
+      gap: 8px;
+    }
+    .props dt:has(+ dd > button.cell) {
+      flex-shrink: 1;
+      min-width: 0;
+    }
+    .props dd:has(> button.cell) {
+      flex: 1 9999 auto; /* First it wraps its choices, then the label is cut. */
+      min-width: auto;
+      max-width: calc(100% - 78px);
+      margin-left: auto;
+      white-space: nowrap;
+    }
+  }
+  /* No room for a value beside its label. */
+  @container props (max-width: 190px) {
+    .props > div {
+      flex-direction: column;
+      gap: 0;
+    }
+    .props dt {
+      max-width: 100%;
+      height: 36px;
+    }
+    .props dd {
+      flex: none;
+      min-height: 0;
+      padding: 0 0 7px;
+    }
   }
   .cell {
     display: flex;
@@ -2537,7 +2575,7 @@
   @container scx (min-width: 420px) {
     .tbl tr > :is(th, td):first-child:not([colspan]) {
       position: sticky;
-      left: 0;
+      left: min(0px, calc(100cqi - var(--first, 0px) - 160px)); /* A wide one slides partly off, so the others keep some room. */
       z-index: 1;
     }
     .tbl :where(tr > :first-child) {
@@ -2602,6 +2640,28 @@
   }
   .tbl th.over {
     box-shadow: inset 2px 0 0 var(--ring);
+  }
+  .tbl th {
+    position: relative; /* For its edge. The first one is sticky in a wide table. */
+  }
+  /* Inside its own header: the next one would lie over it. */
+  .rsz {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 8px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .rsz::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 2px;
+    background: var(--ring);
+    opacity: 0;
+    transition: opacity 120ms;
   }
   .tbl .num button {
     justify-content: flex-end;
@@ -3159,7 +3219,7 @@
     min-width: 320px;
   }
   #panel {
-    width: clamp(360px, 34%, 440px);
+    position: relative;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -3173,6 +3233,7 @@
     }
   }
   #panel .bar {
+    container: rowbar / inline-size;
     padding: 0 12px 0 4px;
     border: 0;
   }
@@ -3191,6 +3252,14 @@
     font-size: 13px;
     margin-left: 4px;
     font-variant-numeric: tabular-nums;
+    line-height: 16px; /* Two lines of a long count fit the bar. */
+  }
+  /* No room for the count, only for a screen reader's. */
+  @container rowbar (max-width: 210px) {
+    #panel .bar .n {
+      position: absolute;
+      clip-path: inset(50%);
+    }
   }
   /* Too narrow for the labels (a side panel open, a small window): the views show as icons, New as its plus. The names stay
      for screen readers and as tooltips. */

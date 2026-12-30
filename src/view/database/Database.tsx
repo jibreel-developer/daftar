@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { type CSSProperties, memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { type Choice, COLOURS, type Column, type DatabaseSchema, type Page, type Tab } from "../../api.ts";
 import type { Result } from "../../formula.ts";
 import { databasesOf, type Side, targetProblem } from "../../links.ts";
@@ -23,7 +23,7 @@ import {
 } from "../ui/menu.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { CellEditor, Pill, TYPES } from "./Cells.tsx";
-import { byColumn, cellOf, checkOf, columnIn, filtersOf, heldText, isNumeric, kindOf, type Links, linksOf, numberText, resultOf, resultsOf, sameLink, sameLinks, sameResult, sameResults, schemaOf, shownColumns, shownRows, total, turnInto } from "./data.ts";
+import { byColumn, cellOf, checkOf, columnIn, filtersOf, fitWidth, heldText, isNumeric, kindOf, type Links, linksOf, numberText, resultOf, resultsOf, sameLink, sameLinks, sameResult, sameResults, schemaOf, shownColumns, shownRows, total, turnInto, widthLimits, type Widths, widthsOf } from "./data.ts";
 import { FormulaEditor, FormulaItem } from "./Formula.tsx";
 import { addRow, Board, Calendar, editTab } from "./Views.tsx";
 
@@ -432,7 +432,25 @@ function DbTitle({ page }: { page: Page }) {
   );
 }
 
-const WIDTHS: Record<Column["type"], number> = { title: 0, text: 180, url: 180, number: 128, select: 118, multi: 170, date: 126, checkbox: 96, relation: 170, formula: 128 };
+/** Fills its container while the Name column takes the room that is left, else is as wide as its columns. */
+const tableSize = (widths: readonly (number | null)[]) => {
+  const sum = widths.reduce<number>((all, width) => all + (width ?? 0), 0);
+  const auto = widths.includes(null);
+  const px = (width: number | null | undefined) => (width == null ? "" : `${width}px`);
+  return { width: auto ? "" : px(sum), minWidth: auto ? px(Math.max(690, 240 + sum)) : "", "--first": px(widths[0]) };
+};
+/** Widths that are not in the schema yet, by table: of the edge being dragged, and of the saves on their way. */
+const asked = new Map<string, { saves: number; saving: Widths; moving: Widths | null }>();
+const askedOf = (key: string) => asked.get(key) ?? { saves: 0, saving: {}, moving: null };
+const ask = (key: string, change: Partial<ReturnType<typeof askedOf>>) => {
+  const next = { ...askedOf(key), ...change };
+  if (next.saves || next.moving) asked.set(key, next);
+  else asked.delete(key); // What is saved counts again, also when a save failed.
+};
+const widthsNow = (database: string, columns: readonly Column[], schema: DatabaseSchema) => {
+  const { saving, moving } = askedOf(keyOf(database));
+  return widthsOf(columns, { ...schema.widths, ...saving, ...moving });
+};
 
 type TableProps = { database: Page; schema: DatabaseSchema; rows: readonly Page[]; pages: readonly Page[]; today: string; add: () => void };
 function Table({ database, schema, rows, pages, today, add }: TableProps) {
@@ -446,18 +464,19 @@ function Table({ database, schema, rows, pages, today, add }: TableProps) {
   const formulas = columns.filter((column) => column.type === "formula");
   const results = rows.map((row) => resultsOf(pages, row, formulas, today));
   const links = rows.map((row) => linksOf(pages, row, columns));
+  const widths = widthsNow(database.id, columns, schema);
   return (
     <div className="scx">
-      <table className="tbl" style={{ minWidth: Math.max(690, 240 + columns.reduce((sum, column) => sum + WIDTHS[column.type], 0)) }}>
+      <table className="tbl" style={tableSize(widths) as CSSProperties}>
         <colgroup>
-          {columns.map((column) => (
-            <col key={column.id} style={column.type === "title" ? undefined : { width: WIDTHS[column.type] }} />
+          {columns.map((column, i) => (
+            <col key={column.id} style={{ width: widths[i] ?? undefined }} />
           ))}
         </colgroup>
         <thead>
           <tr>
-            {columns.map((column) => (
-              <Header key={column.id} database={database.id} schema={schema} column={column} pages={pages} first={rows[0]} numeric={numeric.has(column.id)} sort={sorted?.id === column.id ? tab.sort : null} />
+            {columns.map((column, i) => (
+              <Header key={column.id} database={database.id} schema={schema} column={column} width={widths[i]!} pages={pages} first={rows[0]} numeric={numeric.has(column.id)} sort={sorted?.id === column.id ? tab.sort : null} />
             ))}
           </tr>
         </thead>
@@ -558,13 +577,15 @@ type HeaderProps = {
   schema: DatabaseSchema;
   /** An own column, or the other side of a link, whose name is kept in the database it comes from. */
   column: Side;
+  /** Null: the room that is left. */
+  width: number | null;
   pages: readonly Page[];
   /** The first row shown: the formula editor shows its result. */
   first: Page | undefined;
   numeric: boolean;
   sort: Tab["sort"];
 };
-function Header({ database, schema, column, pages, first, numeric, sort }: HeaderProps) {
+function Header({ database, schema, column, width, pages, first, numeric, sort }: HeaderProps) {
   const [renaming, setRenaming] = useState(() => renameFirst === column.id);
   /** What the popover on this header edits. */
   const [editing, setEditing] = useState<"choices" | "formula" | null>(null);
@@ -625,12 +646,14 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
     <th
       scope="col"
       data-col={column.id}
+      aria-label={column.name || "Untitled"} // Or its edge would be part of its name.
       className={cn(numeric && "num", over && "over")}
       aria-sort={sort ? (sort.desc ? "descending" : "ascending") : undefined}
       // The cell drags, not its button, as a board card and a sidebar row do: WebKit drops nothing on a header
       // whose draggable button is both the thing dragged and the thing under the pointer.
       draggable={!renaming && !otherSide}
       onDragStart={(event) => {
+        if (event.currentTarget.querySelector(".rsz.on")) return event.preventDefault(); // Its edge is being dragged.
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData("application/x-daftar-column", column.id); // WebKit does not start a drag without data.
         draggedColumn = column.id;
@@ -834,7 +857,130 @@ function Header({ database, schema, column, pages, first, numeric, sort }: Heade
           )}
         </Popover>
       )}
+      <WidthGrip database={database} column={column} width={width} />
     </th>
+  );
+}
+
+const schemaTitle = (database: string) => {
+  const schema = schemaOf(livePage(database));
+  return schema && schema !== "unreadable" ? schema.columns.find((column) => column.type === "title")!.id : null;
+};
+
+/**
+ * A column's right edge. Drag it, use the arrow keys, or double-click for the normal width. While it moves, only the
+ * sizes of the table and its columns are set, by hand: drawing thousands of rows for each step would not keep up.
+ */
+function WidthGrip({ database, column, width }: { database: string; column: Side; width: number | null }) {
+  const [held, setHeld] = useState(false);
+  /** The width on screen, when it is not the one this was drawn with. */
+  const [seen, setSeen] = useState<number | null>(null);
+  const grip = useRef<HTMLDivElement>(null);
+  /** The change that has not ended yet. `name` is the width of the Name column when it began. */
+  const going = useRef<{ key: string; x: number; from: number; to: number; name: Widths } | null>(null);
+  const { min, max } = widthLimits(column.type);
+  const wide = (cell: HTMLElement) => Math.round(cell.getBoundingClientRect().width);
+  const cell = () => grip.current!.closest("th")!;
+
+  /** Sets the widths as they are now. `room` keeps the table's place while it gets narrower: at the end of its scroll it would slide under the pointer. */
+  const lay = (room = 0) => {
+    const schema = schemaOf(livePage(database));
+    if (!schema || schema === "unreadable") return;
+    const table = cell().closest("table")!;
+    const widths = widthsNow(database, shownColumns(getState().pages, database, schema), schema);
+    table.querySelectorAll("col").forEach((col, i) => (col.style.width = widths[i] == null ? "" : `${widths[i]}px`));
+    const { width, minWidth, "--first": first } = tableSize(widths);
+    Object.assign(table.style, { width, minWidth });
+    if (!going.current) table.style.setProperty("--first", first); // It moves a first column that is partly scrolled off: not under the pointer.
+    table.style.marginRight = room ? `${room}px` : "";
+  };
+  const start = (x: number) => {
+    const key = keyOf(database);
+    if (askedOf(key).moving) return; // One edge at a time.
+    const from = wide(cell());
+    // The Name column gives up the room that is left from here on, or it would take what this column gives.
+    const title = schemaTitle(database);
+    const name = title && cell().parentElement!.querySelector<HTMLElement>(`[data-col="${CSS.escape(title)}"]`);
+    going.current = { key, x, from, to: from, name: name ? { [title]: fitWidth("title", wide(name)) } : {} };
+    ask(key, { moving: {} });
+  };
+  const go = (next: number) => {
+    const now = going.current!;
+    now.to = fitWidth(column.type, next);
+    ask(now.key, { moving: { ...now.name, [column.id]: now.to } });
+    lay(Math.max(0, now.from - now.to));
+    setSeen(now.to);
+  };
+  /** After a save that failed nothing is drawn again, so the table would keep the width that was refused. */
+  const settle = () => {
+    if (!grip.current || askedOf(keyOf(database)).moving) return;
+    lay();
+    setSeen(wide(cell()));
+  };
+  const save = async (change: Widths) => {
+    const key = keyOf(database);
+    const { saves, saving } = askedOf(key);
+    ask(key, { saves: saves + 1, saving: { ...saving, ...change } });
+    await editSchema(database, (now) => ({
+      ...now,
+      widths: Object.fromEntries(Object.entries({ ...now.widths, ...change }).filter((each): each is [string, number] => each[1] !== null)),
+    }));
+    ask(key, { saves: askedOf(key).saves - 1 });
+    settle();
+  };
+  const end = (keep = true) => {
+    const now = going.current;
+    going.current = null;
+    setHeld(false);
+    if (!now) return;
+    ask(now.key, { moving: null });
+    if (keep && now.to !== now.from) void save({ ...now.name, [column.id]: now.to });
+    else settle();
+  };
+  // Its column, or the whole table, can go away under the pointer.
+  useEffect(() => () => void (going.current && ask(going.current.key, { moving: null })), []);
+
+  return (
+    <div
+      ref={grip}
+      className={cn("rsz", held && "on")}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Width of ${column.name || "Untitled"}`}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={seen ?? width ?? min}
+      tabIndex={0}
+      // Or the press starts a drag of the whole header. Cancelling pointerdown does not stop that.
+      onMouseDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        if (going.current) end(); // An arrow key is still down: its steps are saved, and the drag begins from there.
+        start(event.clientX);
+        if (!going.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setHeld(true);
+      }}
+      onPointerMove={(event) => {
+        const now = going.current;
+        if (held && now && now.from + event.clientX - now.x !== now.to) go(now.from + event.clientX - now.x);
+      }}
+      onPointerCancel={() => end(false)}
+      onLostPointerCapture={() => end()}
+      onDoubleClick={() => void save({ [column.id]: null })}
+      onFocus={() => setSeen(wide(cell()))}
+      // Held down, an arrow key makes many steps and one save.
+      onKeyDown={(event) => {
+        const by = { ArrowLeft: -16, ArrowRight: 16 }[event.key];
+        if (!by) return;
+        event.preventDefault();
+        if (held) return;
+        if (!going.current) start(0);
+        if (going.current) go(going.current.to + by);
+      }}
+      onKeyUp={() => !held && end()}
+      onBlur={() => !held && end()}
+    />
   );
 }
 
