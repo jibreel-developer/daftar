@@ -3,6 +3,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { cn } from "../cn.ts";
 import { IconButton } from "../ui/button.tsx";
+import { isLost } from "../ui/focus.ts";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -95,27 +96,26 @@ export function Handle({ editor, area }: { editor: Editor; area: RefObject<HTMLD
     >
       <IconButton icon="plus" label="Add a block below" onMouseDown={(event) => event.preventDefault()} onClick={add} />
       <DropdownMenu open={menu} onOpenChange={setMenu}>
-        <DropdownMenuTrigger asChild>
-          <IconButton
-            icon="grip"
-            label="Block menu"
-            title="Drag to move, click for menu"
-            draggable
-            onPointerDownCapture={(event) => event.stopPropagation()} // Opens on click instead, so it can be dragged.
-            onClick={() => setMenu(true)}
-            onDragStart={drag}
-            onDragEnd={() => {
-              editor.view.dragging = null;
-              setBlock(null);
-            }}
-          />
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger
+          render={<IconButton icon="grip" label="Block menu" title="Drag to move, click for menu" />}
+          draggable
+          onMouseDown={(event) => event.preventBaseUIHandler()} // Opens on click instead, so it can be dragged.
+          onClick={() => setMenu(true)}
+          onDragStart={drag}
+          onDragEnd={() => {
+            editor.view.dragging = null;
+            setBlock(null);
+          }}
+        />
         <DropdownMenuContent
           aria-label="Block menu"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            editor.commands.focus(undefined, { scrollIntoView: false });
-            setBlock(null);
+          finalFocus={() => {
+            setTimeout(() => {
+              // The text gets the focus, unless something else took it, such as the search.
+              if (isLost() || document.activeElement?.closest(".gut")) editor.commands.focus(undefined, { scrollIntoView: false });
+              setBlock(null);
+            });
+            return false;
           }}
         >
           <DropdownMenuGroup>
@@ -138,13 +138,13 @@ export function Handle({ editor, area }: { editor: Editor; area: RefObject<HTMLD
             )}
             <DropdownMenuItem
               icon="dup"
-              onSelect={() => run(({ pos, node }) => editor.state.tr.insert(pos + node.nodeSize, node))}
+              onClick={() => run(({ pos, node }) => editor.state.tr.insert(pos + node.nodeSize, node))}
             >
               Duplicate
             </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem icon="trash" danger onSelect={() => run((at) => removeBlock(editor.state, at))}>
+          <DropdownMenuItem icon="trash" danger onClick={() => run((at) => removeBlock(editor.state, at))}>
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>

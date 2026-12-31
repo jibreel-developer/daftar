@@ -22,9 +22,7 @@ export function TrashDialog() {
       <DialogContent>
         <div className="th">
           <DialogTitle>Trash</DialogTitle>
-          <DialogClose asChild>
-            <IconButton icon="x" label="Close trash" />
-          </DialogClose>
+          <DialogClose render={<IconButton icon="x" label="Close trash" />} />
         </div>
         {trashed.length === 0 ? (
           <div className="nil none">

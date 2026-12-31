@@ -10,8 +10,9 @@ import { messageOf } from "./saver.ts";
 import { changeFolder, createProject, goToProject, pickProjectParent, removeProject, set, switchProject, updateProject, useStore } from "./store.ts";
 import { Button, IconButton } from "./ui/button.tsx";
 import { Confirm, Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog.tsx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconSubmenu } from "./ui/menu.tsx";
-import { Popover, PopoverAnchor, PopoverContent } from "./ui/popover.tsx";
+import { ifLost, isLost } from "./ui/focus.ts";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconSubmenu, useAfterMenu } from "./ui/menu.tsx";
+import { Popover, PopoverContent, wentTo } from "./ui/popover.tsx";
 
 /** Two projects may have the same name. Then their folders tell them apart. */
 export const hasTwin = (projects: readonly Project[], project: Project) => projects.some((each) => each !== project && looks(each.name) === looks(project.name));
@@ -66,6 +67,7 @@ export function ProjectList() {
   const [problem, setProblem] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const opener = useRef(document.activeElement as HTMLElement | null);
+  const anchor = useRef<HTMLDivElement>(null);
   const query = foldQuery(typed.trim());
   const found = projects.filter((each) => foldQuery(each.name).includes(query));
 
@@ -73,7 +75,7 @@ export function ProjectList() {
     const failed = switchProject(project.folder, "body"); // The open one too: that calls back another one on its way.
     if (project.folder === folder) return set({ dialog: null });
     setProblem(await failed);
-    if (document.activeElement === document.body) field.current?.focus(); // Not opened. Saving took the focus from the field.
+    if (isLost()) field.current?.focus(); // Not opened. Saving took the focus from the field.
   };
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     if (isIme(event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return; // React passes on what happens in a row's menu.
@@ -90,25 +92,27 @@ export function ProjectList() {
   const rename = async (project: Project, name: string | null) => {
     setRenaming(null);
     // The row's own button is back only after this.
-    setTimeout(() => document.activeElement === document.body && document.querySelector<HTMLElement>(`.projects [data-stop="${CSS.escape(project.folder)}"]`)?.focus());
+    setTimeout(() => isLost() && document.querySelector<HTMLElement>(`.projects [data-stop="${CSS.escape(project.folder)}"]`)?.focus());
     if (name !== null && name !== project.name) setProblem(await updateProject(project.folder, { name }));
   };
 
   return (
-    <Popover open onOpenChange={(open) => !open && set({ dialog: null })}>
+    <Popover
+      open
+      onOpenChange={(_, details) => {
+        if (wentTo(details)?.closest("#projects")) details.cancel(); // The button closes it.
+        else set({ dialog: null });
+      }}
+    >
       {/* Over the button, also when the sidebar is hidden. */}
-      <PopoverAnchor className="fixed bottom-11 left-2" />
+      <div ref={anchor} className="fixed bottom-11 left-2" />
       <PopoverContent
+        anchor={anchor}
         side="top"
         className="lkp links projects"
         aria-label="All projects"
         onKeyDown={move}
-        onInteractOutside={(event) => (event.target as Element).closest("#projects") && event.preventDefault()} // The button closes it.
-        onEscapeKeyDown={(event) => (isIme(event) || renaming !== null) && event.preventDefault()}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (document.activeElement === document.body && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
-        }}
+        finalFocus={ifLost(() => opener.current?.isConnected && opener.current.focus({ preventScroll: true }))}
       >
         <input ref={field} data-stop="" aria-label="Find a project" placeholder="Find a project" autoComplete="off" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} />
         <ul role="list">
@@ -167,29 +171,23 @@ export function ProjectList() {
 
 type MenuProps = { project: Project; open: boolean; rename: () => void; remove: () => void; tell: (problem: string | null) => void };
 function ProjectMenu({ project, open, rename, remove, tell }: MenuProps) {
-  // What to do once the menu has closed, instead of giving the focus back to its button.
-  const then = useRef<(() => void) | null>(null);
+  const { then, finalFocus } = useAfterMenu();
   const own = useRef<HTMLButtonElement>(null);
+  const after = (run: () => void) =>
+    void (then.current = () => {
+      own.current?.focus(); // Where a question gives it back to.
+      run();
+    });
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton ref={own} icon="dots" label={`Menu for ${project.name}`} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        onCloseAutoFocus={(event) => {
-          if (!then.current) return;
-          event.preventDefault();
-          own.current?.focus(); // Where a question gives it back to.
-          then.current();
-          then.current = null;
-        }}
-      >
-        <DropdownMenuItem icon="pencil" onSelect={() => void (then.current = rename)}>
+      <DropdownMenuTrigger ref={own} render={<IconButton icon="dots" label={`Menu for ${project.name}`} />} />
+      <DropdownMenuContent finalFocus={finalFocus}>
+        <DropdownMenuItem icon="pencil" onClick={() => after(rename)}>
           Rename
         </DropdownMenuItem>
         <IconSubmenu icon={project.icon} icons={PAGE_ICONS} choose={async (icon) => tell(await updateProject(project.folder, { icon }))} />
         <DropdownMenuSeparator />
-        <DropdownMenuItem icon="x" disabled={open} onSelect={() => void (then.current = remove)}>
+        <DropdownMenuItem icon="x" disabled={open} onClick={() => after(remove)}>
           {open ? "Open now, cannot be removed" : "Remove from list…"}
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -216,7 +214,10 @@ function NameField({ name, done }: { name: string; done: (name: string | null) =
       onKeyDown={(event) => {
         if (isIme(event.nativeEvent)) return;
         if (event.key === "Enter") end(event.currentTarget.value.trim());
-        else if (event.key === "Escape") end(null);
+        else if (event.key === "Escape") {
+          event.stopPropagation(); // Or it would close the list too.
+          end(null);
+        }
       }}
     />
   );
@@ -265,9 +266,7 @@ export function NewProject() {
             </p>
           )}
           <footer>
-            <DialogClose asChild>
-              <Button>Cancel</Button>
-            </DialogClose>
+            <DialogClose render={<Button />}>Cancel</DialogClose>
             <Button type="submit" variant="primary" aria-disabled={busy}>
               Create
             </Button>

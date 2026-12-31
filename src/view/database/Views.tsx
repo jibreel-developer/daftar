@@ -15,6 +15,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  focusBack,
 } from "../ui/menu.tsx";
 import { LinkNames, Pill } from "./Cells.tsx";
 import type { View } from "./Database.tsx";
@@ -309,16 +310,11 @@ const Card = memo(
           <IconButton icon="dots" label={label} aria-haspopup="menu" aria-expanded={false} onClick={() => setMenu(true)} />
         ) : (
           <DropdownMenu defaultOpen>
-            <DropdownMenuTrigger asChild>
-              <IconButton icon="dots" label={label} />
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger render={<IconButton icon="dots" label={label} />} />
             <DropdownMenuContent
               aria-label={label}
-              onCloseAutoFocus={(event) => {
-                if (moved.current) event.preventDefault(); // It goes to the card in its new lane once it is there.
-              }}
+              finalFocus={() => !moved.current && focusBack()} // A moved one goes to the card in its new lane once it is there.
             >
-              <DropdownMenuLabel>Move to</DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={value ?? ""}
                 onValueChange={async (next) => {
@@ -328,6 +324,7 @@ const Card = memo(
                   requestAnimationFrame(() => document.querySelector<HTMLElement>(`.card[data-id="${row.id}"] .ib`)?.focus());
                 }}
               >
+                <DropdownMenuLabel>Move to</DropdownMenuLabel>
                 {column.choices?.map((choice) => (
                   <DropdownMenuRadioItem key={choice.id} value={choice.id}>
                     <Pill choice={choice} />
@@ -336,7 +333,7 @@ const Card = memo(
                 <DropdownMenuRadioItem value="">No {column.name || "value"}</DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuItem icon="trash" danger onSelect={() => void trashPage(row.id)}>
+              <DropdownMenuItem icon="trash" danger onClick={() => void trashPage(row.id)}>
                 Delete
               </DropdownMenuItem>
             </DropdownMenuContent>

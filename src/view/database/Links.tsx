@@ -5,7 +5,8 @@ import { foldQuery } from "../../text.ts";
 import { isIme } from "../ime.ts";
 import { getState, livePage, onLeave, openRow, setLink, titleOf, useStore } from "../store.ts";
 import { IconButton } from "../ui/button.tsx";
-import { Popover, PopoverAnchor, PopoverContent } from "../ui/popover.tsx";
+import { ifLost } from "../ui/focus.ts";
+import { Popover, PopoverContent, wentTo } from "../ui/popover.tsx";
 
 type Cell = {
   row: string;
@@ -77,6 +78,7 @@ function Picker({ current }: { current: Request }) {
   const [typed, setTyped] = useState("");
   /** The row last chosen with Enter in the search field. The focus is not on its box, so the change is said. */
   const [said, setSaid] = useState<string | null>(null);
+  const [anchor] = useState(() => ({ getBoundingClientRect: () => current.at }));
   const list = useRef<HTMLUListElement>(null);
   const box = useRef<HTMLDivElement>(null);
   /** The focus goes somewhere else, not back to the cell. */
@@ -185,26 +187,28 @@ function Picker({ current }: { current: Request }) {
   };
 
   return (
-    <Popover open onOpenChange={(open) => !open && close()}>
-      <PopoverAnchor virtualRef={{ current: { getBoundingClientRect: () => current.at } }} />
+    <Popover
+      open
+      onOpenChange={(_, details) => {
+        const to = wentTo(details);
+        if (to?.closest(current.cell)) return details.cancel(); // `openLinks` closes it.
+        if (to) away.current = true;
+        close();
+      }}
+    >
       <PopoverContent
         ref={box}
+        anchor={anchor}
         className="lkp links"
         aria-label={`${side.name || "Untitled"}, ${titleOf(page)}`}
         onKeyDown={keys}
-        onOpenAutoFocus={(event) => {
+        initialFocus={() => {
           // See `.links[data-side="top"]`.
-          const here = event.currentTarget as HTMLElement;
+          const here = box.current!;
           here.style.setProperty("--opened", `${here.offsetHeight}px`);
+          return true;
         }}
-        onInteractOutside={(event) => {
-          if ((event.target as Element).closest(current.cell)) event.preventDefault(); // `openLinks` closes it.
-          else away.current = true;
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!away.current && document.activeElement === document.body) focusBack(current, { preventScroll: scrolled.current });
-        }}
+        finalFocus={ifLost(() => !away.current && focusBack(current, { preventScroll: scrolled.current }))}
       >
         {problem ? (
           <p className="gl pb-2">{problem}</p>

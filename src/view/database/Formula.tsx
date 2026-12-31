@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Column, DatabaseSchema, Page } from "../../api.ts";
 import { checkOf, fromNames, resultOf, toNames } from "../../formula.ts";
 import { schemaOf, writeSchema } from "../../pages.ts";
@@ -8,7 +8,8 @@ import { hasMod, shown } from "../keys.ts";
 import { onLeave, titleOf, toast, trySchema, useStore } from "../store.ts";
 import { Button } from "../ui/button.tsx";
 import { DropdownMenuItem } from "../ui/menu.tsx";
-import { PopoverContent } from "../ui/popover.tsx";
+import { ifLost } from "../ui/focus.ts";
+import { Popover, PopoverClose, PopoverContent, wentTo } from "../ui/popover.tsx";
 import { TYPES } from "./Cells.tsx";
 import { heldText, resultText, turnInto } from "./data.ts";
 import { inBrackets, offersOf } from "./offers.ts";
@@ -72,10 +73,18 @@ const FUNCTIONS = [
   ["count", "count([Link])"],
 ] as const;
 
-type Props = { database: string; column: Column; /** The row whose result is shown. */ first: Page | undefined; close: () => void; onCloseAutoFocus: () => void };
+type Props = {
+  database: string;
+  column: Column;
+  /** The row whose result is shown. */
+  first: Page | undefined;
+  /** The button of the column's header. It opens under it, and gives the focus back to it. */
+  button: RefObject<HTMLElement | null>;
+  close: () => void;
+};
 
 /** The formula of a column. Nothing is saved before Save, so Escape leaves the column as it was. */
-export function FormulaEditor({ database, column, first, close, onCloseAutoFocus }: Props) {
+export function FormulaEditor({ database, column, first, button, close }: Props) {
   const pages = useStore((state) => state.pages);
   const today = useStore((state) => state.today);
   const [before] = useState(() => (column.type === "formula" ? toNames(pages, database, column.formula ?? "") : ""));
@@ -135,68 +144,69 @@ export function FormulaEditor({ database, column, first, close, onCloseAutoFocus
   const usable = offers.columns.filter((each) => each.id !== column.id);
 
   return (
-    <PopoverContent
-      aria-label={`Formula of ${column.name || "Untitled"}`}
-      className="fx"
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        const here = field.current!;
-        here.focus();
-        here.setSelectionRange(before.length, before.length);
-        // The Mac's own text replacements (a dash for two hyphens) would break a formula. React has no event for them.
-        here.addEventListener("beforeinput", (event) => event.inputType === "insertReplacementText" && event.preventDefault());
-      }}
-      onCloseAutoFocus={onCloseAutoFocus}
-      onInteractOutside={(event) => {
-        if (text !== before) event.preventDefault(); // A stray click must not throw the text away.
-      }}
-      onDragStart={(event) => event.stopPropagation()} // Text dragged here is not the header being dragged.
-      onKeyDown={(event: KeyboardEvent) => {
-        if (isIme(event.nativeEvent) || event.key !== "Enter" || !hasMod(event)) return;
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <label className="gl" htmlFor={id}>
-        Formula
-      </label>
-      <textarea
-        ref={field}
-        id={id}
-        rows={3}
-        defaultValue={before}
-        readOnly={saving}
-        spellCheck={false}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        aria-invalid={wrong}
-        aria-describedby={`${id}-line`}
-        onInput={(event) => {
-          setText(event.currentTarget.value);
-          setProblem(null);
+    // Modal: a click that misses it must not also open a page. Nor may it throw the text away.
+    <Popover open modal onOpenChange={(_, details) => (wentTo(details) && text !== before ? details.cancel() : close())}>
+      <PopoverContent
+        aria-label={`Formula of ${column.name || "Untitled"}`}
+        className="fx"
+        anchor={button}
+        cover
+        initialFocus={() => {
+          const here = field.current!;
+          here.focus();
+          here.setSelectionRange(before.length, before.length);
+          // The Mac's own text replacements (a dash for two hyphens) would break a formula. React has no event for them.
+          here.addEventListener("beforeinput", (event) => event.inputType === "insertReplacementText" && event.preventDefault());
+          return false;
         }}
-      />
-      <Line id={`${id}-line`} text={line} wrong={wrong} />
-      <span className="sr-only" role="status">
-        {said}
-      </span>
-      <div className="ins">
-        {usable.length > 0 && <Inserts label="Columns" items={usable.map((each) => [each.id, each.name || "Untitled", undefined])} pick={(name) => insert(inBrackets({ name }))} />}
-        {offers.links.map(({ id, name, texts }) => (
-          <Inserts key={id} label={`From ${name}`} items={texts.map((text) => [text, text, undefined])} pick={insert} />
-        ))}
-        <Inserts label="Functions" items={FUNCTIONS.map(([name, use]) => [name, name, use])} pick={(name) => insert(`${name}()`, name === "today" ? 0 : 1)} />
-      </div>
-      <div className="end">
-        <Button variant="plain" onClick={close}>
-          Cancel
-        </Button>
-        <Button variant="primary" title={`Save (${shown("⌘↩")})`} disabled={!look.save || saving} onClick={() => void save()}>
-          Save
-        </Button>
-      </div>
-    </PopoverContent>
+        // After a click elsewhere the focus is where the click put it.
+        finalFocus={ifLost(() => button.current?.focus())}
+        onDragStart={(event) => event.stopPropagation()} // Text dragged here is not the header being dragged.
+        onKeyDown={(event) => {
+          if (isIme(event.nativeEvent) || event.key !== "Enter" || !hasMod(event)) return;
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <label className="gl" htmlFor={id}>
+          Formula
+        </label>
+        <textarea
+          ref={field}
+          id={id}
+          rows={3}
+          defaultValue={before}
+          readOnly={saving}
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          aria-invalid={wrong}
+          aria-describedby={`${id}-line`}
+          onInput={(event) => {
+            setText(event.currentTarget.value);
+            setProblem(null);
+          }}
+        />
+        <Line id={`${id}-line`} text={line} wrong={wrong} />
+        <span className="sr-only" role="status">
+          {said}
+        </span>
+        <div className="ins">
+          {usable.length > 0 && <Inserts label="Columns" items={usable.map((each) => [each.id, each.name || "Untitled", undefined])} pick={(name) => insert(inBrackets({ name }))} />}
+          {offers.links.map(({ id, name, texts }) => (
+            <Inserts key={id} label={`From ${name}`} items={texts.map((text) => [text, text, undefined])} pick={insert} />
+          ))}
+          <Inserts label="Functions" items={FUNCTIONS.map(([name, use]) => [name, name, use])} pick={(name) => insert(`${name}()`, name === "today" ? 0 : 1)} />
+        </div>
+        <div className="end">
+          <PopoverClose render={<Button variant="plain" />}>Cancel</PopoverClose>
+          <Button variant="primary" title={`Save (${shown("⌘↩")})`} disabled={!look.save || saving} onClick={() => void save()}>
+            Save
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -240,12 +250,13 @@ export function FormulaItem({ database, column, onSelect }: { database: string; 
   const refused = held !== null;
   return (
     <>
-      {/* Not `disabled`, which the keys would skip, and the reason with it. */}
+      {/* Not `disabled`: that would dim the ring of the focus too, and the keys do reach it, for the reason under it. */}
       <DropdownMenuItem
         icon={TYPES.formula[1]}
         aria-disabled={refused || undefined}
         aria-describedby={refused ? why : undefined}
-        onSelect={refused ? (event) => event.preventDefault() : onSelect}
+        closeOnClick={!refused}
+        onClick={refused ? undefined : onSelect}
       >
         {TYPES.formula[0]}
       </DropdownMenuItem>

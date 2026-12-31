@@ -20,6 +20,7 @@ let pressed: EventTarget | null = null;
 document.addEventListener(
   "keydown",
   (event) => {
+    document.documentElement.toggleAttribute("data-keys", true); // Nothing moves when the keyboard asks for it. Here, as a menu keeps its keys to itself.
     if (!event.repeat) pressed = event.target;
     else if (event.key === "Enter" && event.target !== pressed && (event.target as HTMLElement).isContentEditable) {
       event.preventDefault();
@@ -34,7 +35,6 @@ document.documentElement.toggleAttribute("data-titlebar", !isMac);
 
 // The Mac's menu bar has these too. WebKit offers a key to the page first, and to the menu only if it is not used here.
 document.addEventListener("keydown", (event) => {
-  document.documentElement.toggleAttribute("data-keys", true); // Nothing moves when the keyboard asks for it.
   if (event.key === "Escape" && !isIme(event) && !event.defaultPrevented && getState().narrow && sidebarShown(getState())) toggleSidebar(false);
   if (isReload(event)) event.preventDefault(); // It would drop unsaved text.
   const command = commandOf(event);

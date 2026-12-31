@@ -4,8 +4,8 @@ import { ancestorsOf } from "../pages.ts";
 import { Icon } from "./icons.tsx";
 import { messageOf } from "./saver.ts";
 import { getState, livePage, openPage, search, set, titleOf, useStore } from "./store.ts";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command.tsx";
-import { Dialog, DialogContent, DialogTitle } from "./ui/dialog.tsx";
+import { Command, CommandGroup, CommandInput, CommandItem, CommandLabel, CommandList } from "./ui/command.tsx";
+import { Dialog, DialogContent, DialogTitle, useFocusBack } from "./ui/dialog.tsx";
 
 /** Pages opened lately, then the ones edited lately. Not the one already on screen. */
 const recentPages = (): Hit[] => {
@@ -29,9 +29,9 @@ export function SearchDialog() {
   const pages = useStore((state) => state.pages);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; hits: readonly Hit[]; error?: string }>(() => ({ query: "", hits: recentPages() }));
-  const [at, setAt] = useState(found.hits[0]?.id ?? "");
   const latest = useRef("");
   const chosen = useRef(false);
+  const focusBack = useFocusBack();
 
   useEffect(() => {
     const wanted = query.trim();
@@ -39,7 +39,6 @@ export function SearchDialog() {
     const done = (hits: readonly Hit[], error?: string) => {
       if (latest.current !== wanted) return; // A newer search is on its way.
       setFound({ query: wanted, hits, ...(error && { error }) });
-      setAt(hits[0]?.id ?? "");
     };
     if (wanted === "") return done(recentPages());
     search(wanted).then(
@@ -55,24 +54,26 @@ export function SearchDialog() {
   return (
     <Dialog open onOpenChange={(open) => !open && set({ dialog: null })}>
       <DialogContent
-        onCloseAutoFocus={(event) => chosen.current && event.preventDefault()} // The page that opens takes the focus.
+        finalFocus={() => !chosen.current && focusBack()} // The page that opens takes the focus.
       >
         <DialogTitle className="sr-only">Search pages</DialogTitle>
-        <Command label="Search pages" value={at} onValueChange={setAt}>
-          <CommandInput autoFocus placeholder="Search pages" value={query} onValueChange={setQuery} />
-          <CommandList label="Pages">
-            <CommandEmpty>
-              {found.error ?? (found.query ? `No pages match “${found.query}”. Try fewer letters or another word.` : "No other pages yet")}
-            </CommandEmpty>
-            {rows.length > 0 && (
-              <CommandGroup heading={found.query ? undefined : "Recent"}>
+        <Command value={query} onValueChange={setQuery}>
+          <CommandInput autoFocus aria-label="Search pages" placeholder="Search pages" />
+          <CommandList aria-label="Pages">
+            {rows.length === 0 ? (
+              <div className="nil" role="presentation">
+                {found.error ?? (found.query ? `No pages match “${found.query}”. Try fewer letters or another word.` : "No other pages yet")}
+              </div>
+            ) : (
+              <CommandGroup>
+                {!found.query && <CommandLabel>Recent</CommandLabel>}
                 {rows.map(({ hit, page }) => {
                   const path = ancestorsOf(pages, page).reverse().map(titleOf).join(" / ");
                   return (
                     <CommandItem
                       key={page.id}
                       value={page.id}
-                      onSelect={() => {
+                      onClick={() => {
                         chosen.current = true;
                         set({ dialog: null });
                         void openPage(page.id, "body");

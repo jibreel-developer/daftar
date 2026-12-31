@@ -42,6 +42,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  useAfterMenu,
 } from "./ui/menu.tsx";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
 
@@ -328,44 +329,33 @@ const selectTitle = () => {
 
 function PageMenu({ page }: { page: Page }) {
   const row = databaseOf(page) !== null;
-  // What to do once the menu has closed, instead of giving the focus back to its button.
-  const then = useRef<(() => void) | null>(null);
+  const { then, finalFocus } = useAfterMenu();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton icon="dots" label={row ? "Row menu" : "Page menu"} className={NO_DRAG} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        onCloseAutoFocus={(event) => {
-          if (!then.current) return;
-          event.preventDefault();
-          then.current();
-          then.current = null;
-        }}
-      >
+      <DropdownMenuTrigger render={<IconButton icon="dots" label={row ? "Row menu" : "Page menu"} className={NO_DRAG} />} />
+      <DropdownMenuContent align="end" finalFocus={finalFocus}>
         <DropdownMenuGroup>
-          <DropdownMenuItem icon="pencil" onSelect={() => (then.current = isDatabase(page) ? selectDbTitle : selectTitle)}>
+          <DropdownMenuItem icon="pencil" onClick={() => (then.current = isDatabase(page) ? selectDbTitle : selectTitle)}>
             Rename
           </DropdownMenuItem>
           {!row && (
             <>
-              <DropdownMenuItem icon="image" onSelect={() => (then.current = () => document.querySelector<HTMLElement>(".pico")?.click())}>
+              <DropdownMenuItem icon="image" onClick={() => (then.current = () => document.querySelector<HTMLElement>(".pico")?.click())}>
                 Change icon
               </DropdownMenuItem>
-              <DropdownMenuItem icon="cover" onSelect={() => changePage(page.id, { cover: page.cover ? null : "green" })}>
+              <DropdownMenuItem icon="cover" onClick={() => changePage(page.id, { cover: page.cover ? null : "green" })}>
                 {page.cover ? "Remove cover" : "Add cover"}
               </DropdownMenuItem>
             </>
           )}
           {!row && !isDatabase(page) && (
-            <DropdownMenuItem icon="plus" onSelect={() => ((then.current = () => {}), newPage(page.id))}>
+            <DropdownMenuItem icon="plus" onClick={() => ((then.current = () => {}), newPage(page.id))}>
               Add a page inside
             </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem icon="trash" danger onSelect={() => trashPage(page.id)}>
+        <DropdownMenuItem icon="trash" danger onClick={() => trashPage(page.id)}>
           Delete
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -399,9 +389,7 @@ function CoverStrip({ page, cover }: { page: Page; cover: Cover }) {
   return (
     <div className="cover" style={{ background: COVERS[cover].color }}>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="plain">Change cover</Button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<Button variant="plain" />}>Change cover</DropdownMenuTrigger>
         <DropdownMenuContent align="end" aria-label="Cover">
           <DropdownMenuRadioGroup value={cover} onValueChange={(next) => changePage(page.id, { cover: next })}>
             {Object.entries(COVERS).map(([key, { label, color }]) => (
@@ -411,7 +399,7 @@ function CoverStrip({ page, cover }: { page: Page; cover: Cover }) {
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem icon="x" onSelect={() => changePage(page.id, { cover: null })}>
+          <DropdownMenuItem icon="x" onClick={() => changePage(page.id, { cover: null })}>
             Remove cover
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -430,24 +418,14 @@ function IconPicker({ page }: { page: Page }) {
   };
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <button type="button" className="pico" aria-label="Change page icon" title="Change icon">
-          <Icon name={page.icon} />
-        </button>
+      <PopoverTrigger className="pico" aria-label="Change page icon" title="Change icon">
+        <Icon name={page.icon} />
       </PopoverTrigger>
       <PopoverContent aria-label="Page icon">
         <div className="icons" onKeyDown={move}>
           {Object.entries(PAGE_ICONS).map(([icon, label]) => (
-            <PopoverClose key={icon} asChild>
-              <button
-                type="button"
-                aria-label={label}
-                title={label}
-                aria-pressed={page.icon === icon}
-                onClick={() => changePage(page.id, { icon })}
-              >
-                <Icon name={icon} />
-              </button>
+            <PopoverClose key={icon} aria-label={label} title={label} aria-pressed={page.icon === icon} onClick={() => changePage(page.id, { icon })}>
+              <Icon name={icon} />
             </PopoverClose>
           ))}
         </div>

@@ -166,6 +166,7 @@ export function CellEditor(props: Props) {
       return (
         <ChoiceMenu
           held={props.area === "p"}
+          name={column.name}
           button={
             <button type="button" className="cell" data-col={column.id} aria-label={`${label}: ${chosen.map((each) => each.label).join(", ") || missing(props)}`}>
               {chosen.length ? <span className="pills">{chosen.map((each) => <Pill key={each.id} choice={each} />)}</span> : <Empty {...props} />}
@@ -173,42 +174,39 @@ export function CellEditor(props: Props) {
             </button>
           }
         >
-          <DropdownMenuContent aria-label={column.name} {...(props.area === "p" && { align: "end", className: "held" })}>
-            {column.choices?.length ? null : <p className="gl">No choices yet. Add them from the column menu.</p>}
-            {column.type === "select" ? (
-              <DropdownMenuRadioGroup value={ids[0] ?? ""} onValueChange={(id) => save(id)}>
-                {column.choices?.map((choice) => (
-                  <DropdownMenuRadioItem key={choice.id} value={choice.id}>
-                    <Pill choice={choice} />
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            ) : (
-              column.choices?.map((choice) => (
-                <DropdownMenuCheckboxItem
-                  key={choice.id}
-                  checked={ids.includes(choice.id)}
-                  onSelect={(event) => event.preventDefault()}
-                  onCheckedChange={(on) => {
-                    const others = [latest() ?? []].flat().filter((id) => id !== choice.id) as string[];
-                    const next = on ? [...others, choice.id] : others;
-                    save(next.length ? next : null);
-                  }}
-                >
+          {column.choices?.length ? null : <p className="gl">No choices yet. Add them from the column menu.</p>}
+          {column.type === "select" ? (
+            <DropdownMenuRadioGroup value={ids[0] ?? ""} onValueChange={(id) => save(id)}>
+              {column.choices?.map((choice) => (
+                <DropdownMenuRadioItem key={choice.id} value={choice.id}>
                   <Pill choice={choice} />
-                </DropdownMenuCheckboxItem>
-              ))
-            )}
-            {/* A held menu keeps its height too, or it could have to open on the other side. */}
-            {(chosen.length > 0 || (props.area === "p" && column.type === "multi" && !!column.choices?.length)) && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem icon="x" disabled={chosen.length === 0} onSelect={() => save(null)}>
-                  Clear
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          ) : (
+            column.choices?.map((choice) => (
+              <DropdownMenuCheckboxItem
+                key={choice.id}
+                checked={ids.includes(choice.id)}
+                onCheckedChange={(on) => {
+                  const others = [latest() ?? []].flat().filter((id) => id !== choice.id) as string[];
+                  const next = on ? [...others, choice.id] : others;
+                  save(next.length ? next : null);
+                }}
+              >
+                <Pill choice={choice} />
+              </DropdownMenuCheckboxItem>
+            ))
+          )}
+          {/* A held menu keeps its height too, or it could have to open on the other side. */}
+          {(chosen.length > 0 || (props.area === "p" && column.type === "multi" && !!column.choices?.length)) && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem icon="x" disabled={chosen.length === 0} onClick={() => save(null)}>
+                Clear
+              </DropdownMenuItem>
+            </>
+          )}
         </ChoiceMenu>
       );
     }
@@ -217,17 +215,17 @@ export function CellEditor(props: Props) {
 
 /**
  * The menu of a Select or Multi-select cell. `held`: it stays where it opened, while each tick changes the size of its button.
- * Radix hangs a menu from its button only, so the button answers with the place it had. Scrolling would part the two, so it closes the menu.
+ * It hangs from the place its button had then. Scrolling would part the two, so it closes the menu.
  */
-function ChoiceMenu({ held, button, children }: { held: boolean; button: ReactElement; children: ReactNode }) {
+function ChoiceMenu({ held, name, button, children }: { held: boolean; name: string; button: ReactElement; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<{ getBoundingClientRect: () => DOMRect }>();
   const own = useRef<HTMLButtonElement>(null);
   const change = (next: boolean) => {
-    const here = own.current!;
     if (held && next) {
-      const at = here.getBoundingClientRect();
-      here.getBoundingClientRect = () => at;
-    } else Reflect.deleteProperty(here, "getBoundingClientRect");
+      const at = own.current!.getBoundingClientRect();
+      setPlace({ getBoundingClientRect: () => at });
+    }
     setOpen(next);
   };
   useEffect(() => {
@@ -244,10 +242,10 @@ function ChoiceMenu({ held, button, children }: { held: boolean; button: ReactEl
   }, [held, open]);
   return (
     <DropdownMenu open={open} onOpenChange={change}>
-      <DropdownMenuTrigger ref={own} asChild>
-        {button}
-      </DropdownMenuTrigger>
-      {children}
+      <DropdownMenuTrigger ref={own} render={button} />
+      <DropdownMenuContent anchor={place} aria-label={name} {...(held && { align: "end", className: "held" })}>
+        {children}
+      </DropdownMenuContent>
     </DropdownMenu>
   );
 }

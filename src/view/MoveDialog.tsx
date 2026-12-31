@@ -1,11 +1,12 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { Page } from "../api.ts";
 import { ancestorsOf, childrenOf, pageById } from "../pages.ts";
 import { foldQuery } from "../text.ts";
 import { Icon } from "./icons.tsx";
 import { focusRow, isDatabase, isFolder, movePage, set, titleOf, useStore } from "./store.ts";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command.tsx";
+import { Command, CommandInput, CommandItem, CommandList } from "./ui/command.tsx";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog.tsx";
+import { ifLost } from "./ui/focus.ts";
 
 /** Whether the engine lets a page or folder go inside `parent`, or to the top level for null. */
 export const canGoInside = (pages: readonly Page[], page: Page, parent: Page | null) =>
@@ -28,7 +29,6 @@ const LISTED = 100;
 export function MoveDialog({ id }: { id: string }) {
   const pages = useStore((state) => state.pages);
   const [typed, setTyped] = useState("");
-  const list = useRef<HTMLDivElement>(null);
   const page = pageById(pages, id);
   if (!page) return null;
   const query = foldQuery(typed.trim());
@@ -44,21 +44,22 @@ export function MoveDialog({ id }: { id: string }) {
   return (
     <Dialog open onOpenChange={(open) => !open && set({ dialog: null })}>
       <DialogContent
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          focusRow(id);
-        }}
+        finalFocus={ifLost(() => focusRow(id))}
       >
         <DialogTitle className="sr-only">Move {titleOf(page)}</DialogTitle>
-        <Command label={`Move ${titleOf(page)} to`}>
-          <CommandInput autoFocus placeholder={`Move ${titleOf(page)} to…`} value={typed} onValueChange={(next) => (setTyped(next), list.current?.scrollTo(0, 0))} />
-          <CommandList ref={list} label="Places">
-            <CommandEmpty>{query ? "No places match." : isFolder(page) ? "There is no other folder to move it to." : "There is nowhere else to move it."}</CommandEmpty>
-            <CommandGroup>
+        <Command value={typed} onValueChange={setTyped}>
+          <CommandInput autoFocus aria-label={`Move ${titleOf(page)} to`} placeholder={`Move ${titleOf(page)} to…`} />
+          <CommandList aria-label="Places">
+            {places.length === 0 && (
+              <div className="nil" role="presentation">
+                {query ? "No places match." : isFolder(page) ? "There is no other folder to move it to." : "There is nowhere else to move it."}
+              </div>
+            )}
+            <div className="group" role="presentation">
               {places.slice(0, LISTED).map(({ place, name }) => {
                 const path = place && ancestorsOf(pages, place).reverse().map(titleOf).join(" / ");
                 return (
-                  <CommandItem key={place?.id ?? "top"} value={place?.id ?? "top"} onSelect={() => go(place?.id ?? null)}>
+                  <CommandItem key={place?.id ?? "top"} value={place?.id ?? "top"} onClick={() => go(place?.id ?? null)}>
                     <Icon name={place?.icon ?? "up"} />
                     <div className="t">
                       <b className="cut">{name}</b>
@@ -67,7 +68,7 @@ export function MoveDialog({ id }: { id: string }) {
                   </CommandItem>
                 );
               })}
-            </CommandGroup>
+            </div>
             {places.length > LISTED && (
               <p className="gl">
                 The first {LISTED} of {places.length}. Type to find others.

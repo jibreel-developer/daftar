@@ -1,4 +1,5 @@
-import { ToggleGroup } from "radix-ui";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Look } from "../api.ts";
 import { ACCENT_COLOURS, ACCENTS, added, hexOfStop, hslOf, MODES, moved, panelTokens, picked, placeOf, type Stop } from "../theme.ts";
@@ -6,7 +7,8 @@ import { cn } from "./cn.ts";
 import { Icon } from "./icons.tsx";
 import { getState, isSidebarDark, keepTheme, set, tryTheme, useStore } from "./store.ts";
 import { IconButton } from "./ui/button.tsx";
-import { Popover, PopoverAnchor, PopoverContent } from "./ui/popover.tsx";
+import { ifLost, pressInstead } from "./ui/focus.ts";
+import { Popover, PopoverContent } from "./ui/popover.tsx";
 
 const PALETTES = [
   { name: "Vivid", colours: ["#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#3e63dd", "#8e4ec6", "#d6409f"] },
@@ -30,6 +32,7 @@ export function ThemePanel() {
   const groundDark = useStore(isSidebarDark);
   const name = useStore((state) => state.projects.find((each) => each.folder === state.folder)?.name);
   const opener = useRef(document.activeElement as HTMLElement | null);
+  const anchor = useRef<HTMLDivElement>(null);
   // With their hue and saturation, which a grey written as a hex colour has lost.
   const [stops, setStops] = useState<Stop[]>(() => look.colours.map(hslOf));
   const [chosen, setChosen] = useState(0);
@@ -63,22 +66,23 @@ export function ThemePanel() {
   return (
     <Popover open onOpenChange={() => set({ dialog: null })}>
       {/* Beside the sidebar, or over it as far as a narrow window asks for. */}
-      <PopoverAnchor className="fixed top-3" style={{ left: `min(${sidebarWidth}px, calc(100vw - 356px))` }} />
+      <div ref={anchor} className="fixed top-3" style={{ left: `min(${sidebarWidth}px, calc(100vw - 356px))` }} />
       <PopoverContent
         id="theme"
+        anchor={anchor}
         side="right"
         sideOffset={8}
         aria-label={`Theme of ${name}`}
         data-theme={groundDark ? "dark" : "light"}
         style={panelTokens(accent, groundDark) as CSSProperties}
-        onCloseAutoFocus={() => document.activeElement === document.body && opener.current?.focus()}
+        finalFocus={ifLost(() => opener.current?.focus())}
       >
         <p className="gl cut">Theme of {name}</p>
         <Choices className="modes" label="Sidebar colors" value={look.mode} choose={(mode) => change({ mode: mode as Look["mode"] })}>
           {MODES.map((mode) => (
-            <ToggleGroup.Item key={mode} value={mode} aria-label={MODE[mode].label} title={MODE[mode].label}>
+            <ChoiceButton key={mode} value={mode} label={MODE[mode].label}>
               <Icon name={MODE[mode].icon} />
-            </ToggleGroup.Item>
+            </ChoiceButton>
           ))}
         </Choices>
         <div className="colours">
@@ -97,9 +101,9 @@ export function ThemePanel() {
             {ACCENTS.map((name) => {
               const label = name[0]!.toUpperCase() + name.slice(1);
               return (
-                <ToggleGroup.Item key={name} value={name} aria-label={label} title={label}>
+                <ChoiceButton key={name} value={name} label={label}>
                   <i style={{ background: name === "graphite" ? "var(--text)" : ACCENT_COLOURS[name] }} />
-                </ToggleGroup.Item>
+                </ChoiceButton>
               );
             })}
           </Choices>
@@ -111,7 +115,30 @@ export function ThemePanel() {
 
 /** One of several, as a group with one stop of the Tab key: the arrow keys go through it, Space or Enter chooses. */
 const Choices = ({ label, labelledby, value, choose, ...props }: { className: string; label?: string; labelledby?: string; value: string; choose: (value: string) => void; children: React.ReactNode }) => (
-  <ToggleGroup.Root type="single" aria-label={label} aria-labelledby={labelledby} value={value} onValueChange={(next) => next && choose(next)} {...props} />
+  <ToggleGroup
+    role="radiogroup"
+    aria-label={label}
+    aria-labelledby={labelledby}
+    value={[value]}
+    onValueChange={([next]) => next && choose(next)} // Nothing when the chosen one is pressed again: it stays.
+    onKeyDown={(event) => {
+      const instead = { ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft", PageUp: "Home", PageDown: "End" }[event.key];
+      if (instead) pressInstead(event, instead);
+    }}
+    {...props}
+  />
+);
+
+const ChoiceButton = ({ value, label, children }: { value: string; label: string; children: React.ReactNode }) => (
+  <Toggle
+    value={value}
+    aria-label={label}
+    title={label}
+    // One of several, not a button that is on or off. The attribute makes the chosen one the stop of the Tab key.
+    render={(props, { pressed }) => <button {...props} role="radio" aria-checked={pressed} aria-pressed={undefined} data-composite-item-active={pressed ? "" : undefined} />}
+  >
+    {children}
+  </Toggle>
 );
 
 /* ---------- the colour field ---------- */
@@ -189,9 +216,9 @@ function Swatches({ value, pick }: { value: string; pick: (colour: string) => vo
         <IconButton icon="left" label="Previous colors" onClick={() => go(-1)} />
         <Choices key={name} className="swatches" label={`${name} colors`} value={value} choose={pick}>
           {colours.map((colour, each) => (
-            <ToggleGroup.Item key={colour} value={colour} aria-label={NAMES[name]![each]} title={NAMES[name]![each]}>
+            <ChoiceButton key={colour} value={colour} label={NAMES[name]![each]!}>
               <i className={cn(colour === "none" && "none")} style={colour === "none" ? undefined : { background: colour }} />
-            </ToggleGroup.Item>
+            </ChoiceButton>
           ))}
         </Choices>
         <IconButton icon="right" label="Next colors" onClick={() => go(1)} />

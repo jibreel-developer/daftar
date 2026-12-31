@@ -20,8 +20,10 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  useAfterMenu,
 } from "../ui/menu.tsx";
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
+import { ifLost } from "../ui/focus.ts";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
 import { CellEditor, Pill, TYPES } from "./Cells.tsx";
 import { byColumn, cellOf, checkOf, columnIn, filtersOf, fitWidth, heldText, isNumeric, kindOf, type Links, linksOf, numberText, resultOf, resultsOf, sameLink, sameLinks, sameResult, sameResults, schemaOf, shownColumns, shownRows, total, turnInto, widthLimits, type Widths, widthsOf } from "./data.ts";
 import { FormulaEditor, FormulaItem } from "./Formula.tsx";
@@ -237,12 +239,10 @@ function ByMenu({ database, schema, view }: { database: string; schema: Database
   const what = view === "board" ? "Group by" : "Date column";
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton icon={view === "board" ? "status" : "cal"} label={`${what}: ${chosen?.name || "none"}`} />
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<IconButton icon={view === "board" ? "status" : "cal"} label={`${what}: ${chosen?.name || "none"}`} />} />
       <DropdownMenuContent aria-label={what}>
-        <DropdownMenuLabel>{what}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={chosen?.id ?? ""} onValueChange={(id) => void editTab(database, view, () => ({ by: id }))}>
+          <DropdownMenuLabel>{what}</DropdownMenuLabel>
           {candidates.map((column) => (
             <DropdownMenuRadioItem key={column.id} value={column.id} icon={TYPES[type][1]}>
               {column.name || "Untitled"}
@@ -265,9 +265,7 @@ function FilterButton({ database, schema, view, on }: { database: string; schema
     });
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <IconButton id="db-filter" icon="filter" label="Filter" className={cn(on && "on")} aria-haspopup="dialog" />
-      </PopoverTrigger>
+      <PopoverTrigger render={<IconButton id="db-filter" icon="filter" label="Filter" className={cn(on && "on")} />} />
       <PopoverContent
         aria-label="Filter"
         align="end"
@@ -362,12 +360,10 @@ function SortMenu({ database, schema, view }: { database: string; schema: Databa
   const sortBy = (next: (now: Tab["sort"]) => Tab["sort"]) => void editTab(database, view, (now) => ({ sort: next(now.sort) }));
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <IconButton icon="sort" label="Sort" className={cn(column && "on")} />
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<IconButton icon="sort" label="Sort" className={cn(column && "on")} />} />
       <DropdownMenuContent aria-label="Sort" align="end">
-        <DropdownMenuLabel>Sort by</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={column?.id ?? ""} onValueChange={(id) => sortBy((now) => ({ column: id, desc: now?.column === id && now.desc }))}>
+          <DropdownMenuLabel>Sort by</DropdownMenuLabel>
           {columns.map((each) => (
             <DropdownMenuRadioItem key={each.id} value={each.id} icon={TYPES[each.type][1]}>
               {each.name || "Untitled"}
@@ -384,7 +380,7 @@ function SortMenu({ database, schema, view }: { database: string; schema: Databa
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem icon="x" disabled={!column} onSelect={() => sortBy(() => null)}>
+        <DropdownMenuItem icon="x" disabled={!column} onClick={() => sortBy(() => null)}>
           No sort
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -592,7 +588,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState(false);
   const wasOpen = useRef(false);
-  const then = useRef<(() => void) | null>(null);
+  const { then, finalFocus } = useAfterMenu();
   const [name, icon] = [column.name || "Untitled", TYPES[column.type][1]];
   const otherSide = column.from !== undefined;
   const check = column.type === "formula" ? checkOf(pages, database, column.id) : null;
@@ -717,63 +713,50 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
           }}
         />
       ) : (
-        // The formula editor is modal: a click that misses it must not also open a page and take the text with it.
-        <Popover open={editing !== null} modal={editing === "formula"} onOpenChange={(open) => !open && setEditing(null)}>
+        <>
           <DropdownMenu open={menu} onOpenChange={setMenu}>
-            <PopoverAnchor asChild>
-              <DropdownMenuTrigger asChild>
-                <button
-                  ref={own}
-                  type="button"
-                  // Radix opens the menu on a mouse press and cancels the press, and with it any drag (WebKit and Chromium
-                  // alike). Marked as handled, Radix leaves the press alone: the menu opens on the click, the drag can start.
-                  // The press alone closes an open menu, so the click must not open it again.
-                  onPointerDown={(event) => {
-                    wasOpen.current = menu;
-                    if (event.pointerType === "mouse") event.defaultPrevented = true;
-                  }}
-                  onClick={() => {
-                    setMenu(!menu && !wasOpen.current);
-                    wasOpen.current = false;
-                  }}
-                >
-                  <Icon name={icon} />
-                  <span className="cut">{name}</span>
-                  {sort && <Icon name={sort.desc ? "down" : "up"} />}
-                </button>
-              </DropdownMenuTrigger>
-            </PopoverAnchor>
-            <DropdownMenuContent
-              aria-label={name}
-              onCloseAutoFocus={(event) => {
-                if (!then.current) return;
-                event.preventDefault();
-                then.current();
-                then.current = null;
+            <DropdownMenuTrigger
+              ref={own}
+              // The menu opens on the click, not on the press: that can start a drag. The press alone closes an open menu,
+              // so the click must not open it again.
+              onMouseDown={(event) => {
+                event.preventBaseUIHandler();
+                wasOpen.current = menu;
+                setMenu(false);
+              }}
+              onClick={(event) => {
+                if (event.detail === 0) return; // From the keyboard: Base UI opens it, and goes to its first item.
+                setMenu(!wasOpen.current);
+                wasOpen.current = false;
               }}
             >
-              <DropdownMenuItem icon="up" onSelect={() => sortBy({ column: column.id, desc: false })}>
+              <Icon name={icon} />
+              <span className="cut">{name}</span>
+              {sort && <Icon name={sort.desc ? "down" : "up"} />}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent aria-label={name} finalFocus={finalFocus}>
+              <DropdownMenuItem icon="up" onClick={() => sortBy({ column: column.id, desc: false })}>
                 Sort ascending
               </DropdownMenuItem>
-              <DropdownMenuItem icon="down" onSelect={() => sortBy({ column: column.id, desc: true })}>
+              <DropdownMenuItem icon="down" onClick={() => sortBy({ column: column.id, desc: true })}>
                 Sort descending
               </DropdownMenuItem>
               {sort && (
-                <DropdownMenuItem icon="x" onSelect={() => sortBy(null)}>
+                <DropdownMenuItem icon="x" onClick={() => sortBy(null)}>
                   Remove sort
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem icon="pencil" onSelect={() => (then.current = () => setRenaming(true))}>
+              <DropdownMenuItem icon="pencil" onClick={() => (then.current = () => setRenaming(true))}>
                 Rename
               </DropdownMenuItem>
               {column.type === "relation" && !otherSide && column.back === null && targetProblem(pages, column.target) === null && (
-                <DropdownMenuItem icon={icon} onSelect={() => void editBack(livePage(database)?.title ?? "")}>
+                <DropdownMenuItem icon={icon} onClick={() => void editBack(livePage(database)?.title ?? "")}>
                   {`Show in ${titleOf(pageById(pages, column.target!)!)}`}
                 </DropdownMenuItem>
               )}
               {otherSide && (
-                <DropdownMenuItem icon="x" onSelect={() => void hideSide(column)}>
+                <DropdownMenuItem icon="x" onClick={() => void hideSide(column)}>
                   Hide in this database
                 </DropdownMenuItem>
               )}
@@ -797,7 +780,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
                 </DropdownMenuSub>
               )}
               {column.type === "formula" && (
-                <DropdownMenuItem icon={icon} onSelect={() => (then.current = () => setEditing("formula"))}>
+                <DropdownMenuItem icon={icon} onClick={() => (then.current = () => setEditing("formula"))}>
                   Edit formula
                 </DropdownMenuItem>
               )}
@@ -813,19 +796,19 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
                 </DropdownMenuSub>
               )}
               {(column.type === "select" || column.type === "multi") && (
-                <DropdownMenuItem icon="status" onSelect={() => (then.current = () => setEditing("choices"))}>
+                <DropdownMenuItem icon="status" onClick={() => (then.current = () => setEditing("choices"))}>
                   Edit choices
                 </DropdownMenuItem>
               )}
               {!otherSide && (
                 <>
-                  <DropdownMenuItem icon="left" disabled={at === 0} onSelect={() => (then.current = () => void move(-1))}>
+                  <DropdownMenuItem icon="left" disabled={at === 0} onClick={() => (then.current = () => void move(-1))}>
                     Move left
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon="right" disabled={at === schema.columns.length - 1} onSelect={() => (then.current = () => void move(1))}>
+                  <DropdownMenuItem icon="right" disabled={at === schema.columns.length - 1} onClick={() => (then.current = () => void move(1))}>
                     Move right
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon="plus" onSelect={() => (then.current = () => void addColumn())}>
+                  <DropdownMenuItem icon="plus" onClick={() => (then.current = () => void addColumn())}>
                     Add a column
                   </DropdownMenuItem>
                 </>
@@ -833,29 +816,32 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
               {column.type !== "title" && !otherSide && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem icon="trash" danger onSelect={() => deleteColumn(database, column.id)}>
+                  <DropdownMenuItem icon="trash" danger onClick={() => deleteColumn(database, column.id)}>
                     Delete column
                   </DropdownMenuItem>
                 </>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-          {editing === "formula" && (
-            <FormulaEditor
-              database={database}
-              column={column}
-              first={first}
-              close={() => setEditing(null)}
-              // After a click elsewhere the focus is where the click put it.
-              onCloseAutoFocus={() => document.activeElement === document.body && own.current?.focus()}
-            />
-          )}
+          {editing === "formula" && <FormulaEditor database={database} column={column} first={first} button={own} close={() => setEditing(null)} />}
           {editing === "choices" && (
-            <PopoverContent aria-label={`Choices of ${name}`} className="choices" onCloseAutoFocus={() => own.current?.focus()}>
-              <Choices column={column} change={change} />
-            </PopoverContent>
+            <Popover open onOpenChange={() => setEditing(null)}>
+              <PopoverContent
+                anchor={own}
+                aria-label={`Choices of ${name}`}
+                className="choices"
+                initialFocus={() => {
+                  const first = document.querySelector<HTMLInputElement>(".choices input");
+                  first?.select();
+                  return first ?? true;
+                }}
+                finalFocus={ifLost(() => own.current?.focus())}
+              >
+                <Choices column={column} change={change} />
+              </PopoverContent>
+            </Popover>
           )}
-        </Popover>
+        </>
       )}
       <WidthGrip database={database} column={column} width={width} />
     </th>
@@ -994,7 +980,7 @@ function LinkItem({ database, column, pick }: { database: string; column: Column
   if (others.length === 0 || held)
     return (
       <>
-        <DropdownMenuItem icon={icon} aria-disabled aria-describedby={why} onSelect={(event) => event.preventDefault()}>
+        <DropdownMenuItem icon={icon} aria-disabled aria-describedby={why} closeOnClick={false}>
           {label}
         </DropdownMenuItem>
         <div id={why} className="gl why">
@@ -1015,7 +1001,7 @@ function LinkItem({ database, column, pick }: { database: string; column: Column
       <DropdownMenuSubTrigger icon={icon}>{label}</DropdownMenuSubTrigger>
       <DropdownMenuSubContent aria-label={label}>
         {others.map((page) => (
-          <DropdownMenuItem key={page.id} icon={page.icon as IconName} onSelect={() => pick(page.id)}>
+          <DropdownMenuItem key={page.id} icon={page.icon as IconName} onClick={() => pick(page.id)}>
             {titleOf(page)}
           </DropdownMenuItem>
         ))}
@@ -1073,10 +1059,8 @@ function Choices({ column, change }: { column: Column; change: (patch: (now: Col
               }}
             />
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button type="button" className="ib" aria-label={`Colour of ${choice.label}: ${choice.colour}`} title="Colour">
-                  <Pill choice={{ ...choice, label: "" }} />
-                </button>
+              <DropdownMenuTrigger className="ib" aria-label={`Colour of ${choice.label}: ${choice.colour}`} title="Colour">
+                <Pill choice={{ ...choice, label: "" }} />
               </DropdownMenuTrigger>
               <DropdownMenuContent aria-label="Colour">
                 <DropdownMenuRadioGroup value={choice.colour} onValueChange={(colour) => void recolour(choice.id, { colour: colour as Choice["colour"] })}>

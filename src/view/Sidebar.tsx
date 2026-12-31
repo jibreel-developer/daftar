@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { Page } from "../api.ts";
 import { childrenOf, FOLDER_ICONS, isAlive, pageById } from "../pages.ts";
 import { SIDEBAR } from "../sidebar.ts";
@@ -35,7 +35,6 @@ import { IconButton } from "./ui/button.tsx";
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
   ContextMenuTrigger,
   DropdownMenu,
   DropdownMenuContent,
@@ -49,7 +48,9 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  focusBack,
   IconSubmenu,
+  useAfterMenu,
 } from "./ui/menu.tsx";
 
 const NO_DRAG = "electrobun-webkit-app-region-no-drag";
@@ -63,98 +64,95 @@ export function Sidebar() {
   const [held, hold] = useState<number | null>(null);
   const width = held ?? sidebarWidth;
   const wantsTheme = useRef(false);
+  const context = useRef<HTMLDivElement>(null);
   // Only once the menu is gone and has given the focus back: the panel would take that for a click elsewhere and close.
   const openTheme = () => {
     if (wantsTheme.current) setTimeout(() => set({ dialog: "theme" }));
     wantsTheme.current = false;
+    return focusBack();
   };
-  const editTheme = { icon: "palette", onSelect: () => void (wantsTheme.current = true), children: "Edit project theme…" } as const;
+  const editTheme = { icon: "palette", onClick: () => void (wantsTheme.current = true), children: "Edit project theme…" } as const;
   return (
-    <ContextMenu>
-      <ContextMenuTrigger
-        asChild
-        // A field keeps the Mac's own menu with Cut, Copy and Paste.
-        onContextMenuCapture={(event) => (event.target as HTMLElement).closest("input") && event.stopPropagation()}
-        // Not on what has a use of its own, nor in a menu that was opened from here: React passes its events on to the sidebar.
+    <>
+      {/* Not around the sidebar: Base UI would take the sidebar's other menus for right-click menus too. */}
+      <ContextMenu>
+        <ContextMenuTrigger ref={context} hidden />
+        <ContextMenuContent aria-label="Sidebar" finalFocus={openTheme}>
+          <DropdownMenuItem {...editTheme} />
+        </ContextMenuContent>
+      </ContextMenu>
+      <aside
+        id="side"
+        aria-label="Sidebar"
+        style={{ width }}
         onContextMenu={(event) => {
           const at = event.target as HTMLElement;
-          if (!event.currentTarget.contains(at) || at.closest("button, .row, .grips")) event.preventDefault();
+          if (at.closest("input")) return; // A field keeps the Mac's own menu with Cut, Copy and Paste.
+          event.preventDefault();
+          // Not on what has a use of its own, nor in a menu that was opened from here: React passes its events on to the sidebar.
+          if (event.currentTarget.contains(at) && !at.closest("button, .row, .grips")) context.current!.dispatchEvent(new MouseEvent("contextmenu", event.nativeEvent));
         }}
       >
-        <aside id="side" aria-label="Sidebar" style={{ width }}>
-          <div className="strip electrobun-webkit-app-region-drag">
-            <IconButton icon="side" label="Hide sidebar" title={`Hide sidebar (${shown("⌘\\")})`} className={NO_DRAG} onClick={() => toggleSidebar(false)} />
-          </div>
-          <div className="sec" inert={leaving}>
-            <NewMenu>
-              <button type="button" className="sb" title={`New page (${shown("⌘N")})`}>
-                <Icon name="compose" />
-                <span>New page</span>
-              </button>
-            </NewMenu>
-            <button type="button" id="find" className="sb" onClick={() => set({ dialog: "search" })}>
-              <Icon name="search" />
-              <span>Search</span>
-              <kbd>{shown("⌘K")}</kbd>
-            </button>
-          </div>
-          <div className="tree" inert={leaving}>
-            <Tree key={folder} from={from} />
-          </div>
-          <div className="sec" inert={leaving}>
-            <button type="button" className="sb" onClick={() => set({ dialog: "trash" })}>
-              <Icon name="trash" />
-              <span>Trash</span>
-            </button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button type="button" className="sb">
-                  <Icon name="gear" />
-                  <span>Settings</span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" aria-label="Settings" onCloseAutoFocus={openTheme}>
+        <div className="strip electrobun-webkit-app-region-drag">
+          <IconButton icon="side" label="Hide sidebar" title={`Hide sidebar (${shown("⌘\\")})`} className={NO_DRAG} onClick={() => toggleSidebar(false)} />
+        </div>
+        <div className="sec" inert={leaving}>
+          <NewMenu button={<button type="button" className="sb" title={`New page (${shown("⌘N")})`} />}>
+            <Icon name="compose" />
+            <span>New page</span>
+          </NewMenu>
+          <button type="button" id="find" className="sb" onClick={() => set({ dialog: "search" })}>
+            <Icon name="search" />
+            <span>Search</span>
+            <kbd>{shown("⌘K")}</kbd>
+          </button>
+        </div>
+        <div className="tree" inert={leaving}>
+          <Tree key={folder} from={from} />
+        </div>
+        <div className="sec" inert={leaving}>
+          <button type="button" className="sb" onClick={() => set({ dialog: "trash" })}>
+            <Icon name="trash" />
+            <span>Trash</span>
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger className="sb">
+              <Icon name="gear" />
+              <span>Settings</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" aria-label="Settings" finalFocus={openTheme}>
+              <DropdownMenuRadioGroup value={theme} onValueChange={(next) => changeSettings({ theme: next as typeof theme })}>
                 <DropdownMenuLabel>Theme</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={theme} onValueChange={(next) => changeSettings({ theme: next as typeof theme })}>
-                  <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem {...editTheme} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <Switcher width={width} />
-          <Grip label="Sidebar width" limits={SIDEBAR} width={width} hold={hold} keep={(next) => void changeSettings({ sidebarWidth: next ?? SIDEBAR.initial })} />
-        </aside>
-      </ContextMenuTrigger>
-      <ContextMenuContent aria-label="Sidebar" onCloseAutoFocus={openTheme}>
-        <ContextMenuItem {...editTheme} />
-      </ContextMenuContent>
-    </ContextMenu>
+                <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem {...editTheme} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <Switcher width={width} />
+        <Grip label="Sidebar width" limits={SIDEBAR} width={width} hold={hold} keep={(next) => void changeSettings({ sidebarWidth: next ?? SIDEBAR.initial })} />
+      </aside>
+    </>
   );
 }
 
-function NewMenu({ children }: { children: ReactNode }) {
-  const naming = useRef(false); // The closing menu must not take the focus from the new folder's name.
+function NewMenu({ button, children }: { button: ReactElement; children: ReactNode }) {
+  const { then, finalFocus } = useAfterMenu();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent
-        aria-label="New page"
-        onCloseAutoFocus={(event) => {
-          if (naming.current) event.preventDefault();
-          naming.current = false;
-        }}
-      >
-        <DropdownMenuItem icon="doc" onSelect={() => newPage()}>
+      <DropdownMenuTrigger render={button}>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent aria-label="New page" finalFocus={finalFocus}>
+        <DropdownMenuItem icon="doc" onClick={() => newPage()}>
           New page
         </DropdownMenuItem>
-        <DropdownMenuItem icon="table" onSelect={() => newDatabase()}>
+        <DropdownMenuItem icon="table" onClick={() => newDatabase()}>
           New database
         </DropdownMenuItem>
-        <DropdownMenuItem icon="folder" onSelect={() => ((naming.current = true), newFolder())}>
+        {/* The closing menu must not take the focus from the new folder's name. */}
+        <DropdownMenuItem icon="folder" onClick={() => ((then.current = () => {}), newFolder())}>
           New folder
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -451,7 +449,7 @@ function Row(props: {
   const pages = useStore((state) => state.pages);
   const isOpen = useStore((state) => state.expanded.has(page.id));
   const noTree = useStore((state) => state.folded.has("Pages"));
-  const then = useRef<(() => void) | null>(null); // What takes the focus once the menu has closed.
+  const { then, finalFocus } = useAfterMenu();
   const inTree = drag !== null;
   const name = titleOf(page);
   const database = isDatabase(page);
@@ -516,35 +514,26 @@ function Row(props: {
           <div className="act">
             {inTree && !database && <IconButton icon="plus" label={`Add a page inside ${name}`} tabIndex={tabIndex} onClick={() => newPage(page.id)} />}
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton icon="dots" label={`Menu for ${name}`} tabIndex={tabIndex} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                onCloseAutoFocus={(event) => {
-                  if (!then.current) return;
-                  event.preventDefault();
-                  then.current();
-                  then.current = null;
-                }}
-              >
+              <DropdownMenuTrigger render={<IconButton icon="dots" label={`Menu for ${name}`} tabIndex={tabIndex} />} />
+              <DropdownMenuContent finalFocus={finalFocus}>
                 <DropdownMenuGroup>
-                  <DropdownMenuItem icon="pencil" onSelect={() => void (then.current = () => rename(true))}>
+                  <DropdownMenuItem icon="pencil" onClick={() => void (then.current = () => rename(true))}>
                     Rename
                   </DropdownMenuItem>
                   {folder ? (
                     <>
                       <IconSubmenu icon={page.icon} icons={FOLDER_ICONS} choose={(icon) => changePage(page.id, { icon })} />
-                      <DropdownMenuItem icon="folder" onSelect={() => ((then.current = () => {}), newFolder(page.id))}>
+                      <DropdownMenuItem icon="folder" onClick={() => ((then.current = () => {}), newFolder(page.id))}>
                         New folder
                       </DropdownMenuItem>
                     </>
                   ) : (
-                    <DropdownMenuItem icon="star" onSelect={() => changePage(page.id, { favorite: !page.favorite })}>
+                    <DropdownMenuItem icon="star" onClick={() => changePage(page.id, { favorite: !page.favorite })}>
                       {page.favorite ? "Remove from favorites" : "Add to favorites"}
                     </DropdownMenuItem>
                   )}
                   {!database && !databaseOf(page) && (
-                    <DropdownMenuItem icon="table" onSelect={() => newDatabase(page.id)}>
+                    <DropdownMenuItem icon="table" onClick={() => newDatabase(page.id)}>
                       Add a database inside
                     </DropdownMenuItem>
                   )}
@@ -553,7 +542,7 @@ function Row(props: {
                       <DropdownMenuSubTrigger icon="up">Move</DropdownMenuSubTrigger>
                       <DropdownMenuSubContent>
                         {moves.map(([label, run]) => (
-                          <DropdownMenuItem key={label} disabled={!run} onSelect={() => run?.()}>
+                          <DropdownMenuItem key={label} disabled={!run} onClick={() => run?.()}>
                             {label}
                           </DropdownMenuItem>
                         ))}
@@ -561,13 +550,13 @@ function Row(props: {
                     </DropdownMenuSub>
                   )}
                   {inTree && (
-                    <DropdownMenuItem icon="turn" onSelect={() => void (then.current = () => set({ dialog: { move: page.id } }))}>
+                    <DropdownMenuItem icon="turn" onClick={() => void (then.current = () => set({ dialog: { move: page.id } }))}>
                       Move to…
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem icon="trash" danger onSelect={() => trashPage(page.id)}>
+                <DropdownMenuItem icon="trash" danger onClick={() => trashPage(page.id)}>
                   Delete
                 </DropdownMenuItem>
               </DropdownMenuContent>

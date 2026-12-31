@@ -126,10 +126,6 @@
     user-select: none;
     cursor: default;
   }
-  /* An open dialog makes the body position: relative, and then WebKit draws a see-through ground as plain grey. */
-  body[data-scroll-locked] {
-    position: static !important;
-  }
   /* Fixed noise, half black and half white. Behind everything on the ground, over everything on the page. */
   body::before,
   #col::after {
@@ -606,7 +602,7 @@
   /* The list of all projects: the picker of a link cell, with a row for each project. */
   .pop.projects {
     width: min(280px, calc(100vw - 16px));
-    max-height: min(440px, var(--radix-popper-available-height));
+    max-height: min(440px, var(--available-height));
   }
   .projects .mi.cur {
     background: var(--soft);
@@ -1225,10 +1221,9 @@
 
   /* ---------- menus ---------- */
   .pop {
-    z-index: 60;
     min-width: 196px;
     max-width: 320px;
-    max-height: min(400px, var(--radix-popper-available-height, 400px));
+    max-height: min(400px, var(--available-height, 400px));
     overflow: auto;
     background: var(--pop);
     color: var(--text);
@@ -1240,11 +1235,15 @@
     transition:
       opacity 120ms var(--ease),
       transform 120ms var(--ease);
-    transform-origin: var(--radix-popper-transform-origin, left top);
-    @starting-style {
+    transform-origin: var(--transform-origin, left top);
+    &[data-starting-style] {
       opacity: 0;
       transform: scale(0.98);
     }
+  }
+  /* It has the focus itself after a click opened it. Its items show theirs. */
+  .menu:focus-visible {
+    outline: none;
   }
   .mi {
     display: flex;
@@ -1259,7 +1258,7 @@
     color: var(--muted);
   }
   /* A tick takes its room before it is there, so the menu keeps its width. */
-  .held .mi[role="menuitemcheckbox"][data-state="unchecked"] {
+  .held .mi[role="menuitemcheckbox"][data-unchecked] {
     padding-right: 36px;
   }
   .mi .ck,
@@ -1273,7 +1272,7 @@
   .mi:focus,
   .mi.on,
   .mi[data-highlighted],
-  .mi[data-state="open"] {
+  .mi[data-popup-open] {
     background: var(--hover);
   }
   .mi:active {
@@ -1419,7 +1418,7 @@
   }
   /* Above its cell it stays as high as it opened. A shorter list would move the search field while typing. */
   .links[data-side="top"] {
-    min-height: min(var(--opened), var(--radix-popper-available-height));
+    min-height: min(var(--opened), var(--available-height));
   }
   .links > * {
     flex: none;
@@ -1451,7 +1450,7 @@
   .pop#theme {
     width: 340px;
     max-width: calc(100vw - 16px);
-    max-height: var(--radix-popper-available-height);
+    max-height: var(--available-height);
     padding: 8px;
     border-radius: 14px;
   }
@@ -1474,7 +1473,7 @@
     background: var(--hover);
     color: var(--text);
   }
-  .modes button[data-state="on"] {
+  .modes button[aria-checked="true"] {
     color: var(--text);
     box-shadow: inset 0 0 0 2px var(--accent);
   }
@@ -1566,7 +1565,7 @@
   .swatches button:hover {
     background: var(--hover);
   }
-  .swatches button[data-state="on"] {
+  .swatches button[aria-checked="true"] {
     box-shadow: inset 0 0 0 2px var(--ring);
   }
   .swatches button:focus-visible {
@@ -1755,7 +1754,7 @@
     overflow: auto;
     padding: 4px 8px 8px;
   }
-  .results [cmdk-group-heading] {
+  .results .heading {
     padding: 6px 8px 4px;
     font-size: 13px;
     line-height: 20px;
@@ -1778,7 +1777,7 @@
     flex: 1;
     min-width: 0;
   }
-  .rs[data-selected="true"] {
+  .rs[data-highlighted] {
     background: var(--hover);
   }
   .rs .t {
@@ -3099,7 +3098,7 @@
     flex-direction: column;
     width: 360px;
     max-width: calc(100vw - 16px);
-    max-height: min(480px, var(--radix-popper-available-height, 480px));
+    max-height: min(480px, var(--available-height, 480px));
   }
   .fx > * {
     flex: none;

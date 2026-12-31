@@ -1,52 +1,43 @@
-import { AlertDialog as Alert, Dialog as Radix } from "radix-ui";
+import { AlertDialog as Alert } from "@base-ui/react/alert-dialog";
+import { Dialog as Base } from "@base-ui/react/dialog";
 import { type ComponentProps, useRef } from "react";
 import { cn } from "../cn.ts";
-import { notForIme } from "../ime.ts";
 import { Button } from "./button.tsx";
+import { ifLost, keepTab } from "./focus.ts";
 
-export const Dialog = Radix.Root;
-export const DialogTitle = Radix.Title;
-export const DialogClose = Radix.Close;
+export const Dialog = Base.Root;
+export const DialogTitle = Base.Title;
+export const DialogClose = Base.Close;
 
-/** Gives the focus back to where it was when a dialog opened. Radix does so only for its own Trigger, which none here has. */
-const useFocusBack = (own?: (event: Event) => void) => {
+/** Gives the focus back to where it was when a dialog opened. Not Base UI's own way: that would also take it from something that opened in the meantime. */
+export const useFocusBack = () => {
   const opener = useRef(document.activeElement as HTMLElement | null);
-  return (event: Event) => {
-    own?.(event);
-    if (event.defaultPrevented) return;
-    event.preventDefault();
-    if (document.activeElement !== document.body) return; // Something that opened has it.
-    // The list of projects closes when it opens a dialog; its button is where the user came from then.
-    (opener.current?.isConnected ? opener.current : document.getElementById("projects"))?.focus({ preventScroll: true });
-  };
+  // The list of projects closes when it opens a dialog; its button is where the user came from then.
+  return ifLost(() => (opener.current?.isConnected ? opener.current : document.getElementById("projects"))?.focus({ preventScroll: true }));
 };
 
-export const DialogContent = ({ className, onCloseAutoFocus, ...props }: ComponentProps<typeof Radix.Content>) => (
-  <Radix.Portal>
-    <Radix.Overlay className="shade" />
-    <Radix.Content aria-describedby={undefined} onEscapeKeyDown={notForIme} className={cn("dialog", className)} onCloseAutoFocus={useFocusBack(onCloseAutoFocus)} {...props} />
-  </Radix.Portal>
+export const DialogContent = ({ className, ...props }: Omit<ComponentProps<typeof Base.Popup>, "className"> & { className?: string }) => (
+  <Base.Portal>
+    <Base.Backdrop className="shade" />
+    <Base.Popup className={cn("dialog", className)} finalFocus={useFocusBack()} onKeyDown={keepTab} {...props} />
+  </Base.Portal>
 );
 
 /** Asks before something that cannot be undone. Cancel has the focus. */
 export const Confirm = (props: { title: string; detail: string; action: string; onConfirm: () => void; onClose: () => void }) => (
   <Alert.Root open onOpenChange={(open) => !open && props.onClose()}>
     <Alert.Portal>
-      <Alert.Overlay className="shade over" />
-      <Alert.Content className="dialog ask" onEscapeKeyDown={notForIme} onCloseAutoFocus={useFocusBack()}>
+      <Alert.Backdrop forceRender className="shade over" />
+      <Alert.Popup className="dialog ask" finalFocus={useFocusBack()} onKeyDown={keepTab}>
         <Alert.Title className="ask-title">{props.title}</Alert.Title>
         <Alert.Description>{props.detail}</Alert.Description>
         <div className="flex justify-end gap-2">
-          <Alert.Cancel asChild>
-            <Button>Cancel</Button>
-          </Alert.Cancel>
-          <Alert.Action asChild>
-            <Button variant="danger" onClick={props.onConfirm}>
-              {props.action}
-            </Button>
-          </Alert.Action>
+          <Alert.Close render={<Button />}>Cancel</Alert.Close>
+          <Alert.Close render={<Button variant="danger" />} onClick={props.onConfirm}>
+            {props.action}
+          </Alert.Close>
         </div>
-      </Alert.Content>
+      </Alert.Popup>
     </Alert.Portal>
   </Alert.Root>
 );
