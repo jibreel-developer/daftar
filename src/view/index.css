@@ -5,10 +5,8 @@
   --color-muted: var(--muted);
 }
 
-/* ===== tokens: every colour of the app, light and dark =====
-   A theme gives some of these other values, on the root element: src/theme.ts works them out.
-   No rule below names a colour or a theme. The theme's own panel starts from these values again, as it can be dark
-   while the app is light. */
+/* tokens: every colour, light and dark. Themes override some on the root (src/theme.ts).
+   #theme starts from these again, as it can be dark while the app is light. */
 :root,
 #theme {
   color-scheme: light dark;
@@ -18,38 +16,38 @@
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* surfaces */
-  --ground: light-dark(#d0d0d0, #3a3a3a); /* The window: the sidebar and the side panel sit on it. Can be see-through. */
-  --ground-over: var(--ground); /* The same, but solid: for a sidebar that lies over the page. */
-  --wash: none; /* The theme's colours, thin, over the page and all that is on it. */
-  --grain: 0; /* How much noise shows on the ground, */
-  --page-grain: 0; /* and on the page. */
-  --bg: light-dark(#fff, #1a1a1a); /* The page. */
-  --raise: light-dark(#f2f2f2, #555); /* The current row of the sidebar. */
-  --pop: light-dark(#fff, #2c2c2c); /* Menus and dialogs. */
+  --ground: light-dark(#d0d0d0, #3a3a3a); /* window, under the sidebar and side panel; can be see-through */
+  --ground-over: var(--ground); /* the same but solid, for a sidebar over the page */
+  --wash: none; /* theme colours, thin, over the page */
+  --grain: 0; /* noise on the ground */
+  --page-grain: 0; /* noise on the page */
+  --bg: light-dark(#fff, #1a1a1a); /* page */
+  --raise: light-dark(#f2f2f2, #555); /* current sidebar row */
+  --pop: light-dark(#fff, #2c2c2c); /* menus, dialogs */
   --lane: light-dark(#efefef, #282828);
   --card: light-dark(#fff, #1a1a1a);
-  --box: light-dark(#f4f4f4, #262626); /* Callouts, code, a hovered table row. */
-  --track: light-dark(#e6e6e6, #303030); /* Under the view switch and the row count. */
-  --thumb: light-dark(#fff, #5a5a5a); /* The chosen view. */
+  --box: light-dark(#f4f4f4, #262626); /* callouts, code, hovered table row */
+  --track: light-dark(#e6e6e6, #303030); /* under the view switch and row count */
+  --thumb: light-dark(#fff, #5a5a5a); /* chosen view */
 
   /* text */
   --text: light-dark(#1c1c1c, #ededed);
   --muted: light-dark(#4d4d4d, #bcbcbc);
-  --accent: light-dark(#1c1c1c, #ededed); /* Links, ticks and icons that are on. */
+  --accent: light-dark(#1c1c1c, #ededed); /* links, ticks, active icons */
 
-  /* lines: see-through, for the page and the ground alike */
+  /* lines: see-through, for page and ground */
   --line: light-dark(rgb(0 0 0 / 0.11), rgb(255 255 255 / 0.12));
   --line2: light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.22));
-  --ctl: light-dark(#707070, #969696); /* Outlines of fields and tick boxes. */
-  --ring: light-dark(#1c1c1c, #ededed); /* Focus, the open card, where a drag lands. */
+  --ctl: light-dark(#707070, #969696); /* field and tick box outlines */
+  --ring: light-dark(#1c1c1c, #ededed); /* focus, open card, drop target */
 
   /* states */
   --hover: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08));
   --press: light-dark(rgb(0 0 0 / 0.11), rgb(255 255 255 / 0.14));
-  --soft: light-dark(#e2e2e2, #404040); /* Selected. */
-  --select: light-dark(rgb(0 0 0 / 0.22), rgb(255 255 255 / 0.24)); /* Selected text. */
-  --mark: light-dark(rgb(0 0 0 / 0.17), rgb(255 255 255 / 0.25)); /* Highlighted text. */
-  --fill: light-dark(#262626, #ededed); /* The main button, a ticked box, today. */
+  --soft: light-dark(#e2e2e2, #404040); /* selected */
+  --select: light-dark(rgb(0 0 0 / 0.22), rgb(255 255 255 / 0.24)); /* selected text */
+  --mark: light-dark(rgb(0 0 0 / 0.17), rgb(255 255 255 / 0.25)); /* highlighted text */
+  --fill: light-dark(#262626, #ededed); /* main button, ticked box, today */
   --fill2: light-dark(#454545, #fff);
   --on-fill: light-dark(#fff, #1a1a1a);
 
@@ -60,12 +58,12 @@
     0 8px 24px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.45));
   --lift: 0 1px 2px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.3));
 
-  /* the theme panel: what is dragged there lies on any colour, so it looks the same in light and dark */
+  /* theme panel handles: they lie on any colour, so the same in light and dark */
   --knob: #fff;
   --knob-shadow: 0 0 0 1px rgb(0 0 0 / 0.45), 0 1px 4px rgb(0 0 0 / 0.3);
   --hues: radial-gradient(circle, #999, transparent 90px), conic-gradient(from 90deg, #d55, #d5d, #55d, #5dd, #5d5, #dd5, #d55);
 
-  /* colours with a meaning: delete and errors, and the dots of Select choices */
+  /* delete, errors, Select dots */
   --danger: light-dark(#a32f28, #f4aaa3);
   --danger-fill: light-dark(#a32f28, #b23e36);
   --danger-fill2: light-dark(#8a2620, #a2362e);
@@ -79,8 +77,7 @@
   --dot-purple: light-dark(#7a4fd0, #b297f5);
   --dot-red: light-dark(#c23a3a, #f08a8a);
 
-  /* on the ground: what the sidebar and the side panel use in place of the token of the same name. The page's own values,
-     until a theme has a ground so unlike its page that the page's text cannot be read there. */
+  /* on the ground (sidebar, side panel): the page's values, unless its text would be unreadable there */
   --ground-text: var(--text);
   --ground-muted: var(--muted);
   --ground-accent: var(--accent);
@@ -98,7 +95,7 @@
   --ground-on-fill: var(--on-fill);
   --ground-box: var(--box);
   --ground-pop: var(--pop);
-  --ground-field: var(--bg); /* Under what is typed or ticked there. */
+  --ground-field: var(--bg); /* under typed or ticked controls */
   --ground-danger: light-dark(#8f2620, #ffb3ac);
 }
 :is(:root, #theme)[data-theme="light"] {
@@ -126,7 +123,7 @@
     user-select: none;
     cursor: default;
   }
-  /* Fixed noise, half black and half white. Behind everything on the ground, over everything on the page. */
+  /* fixed noise: behind everything on the ground, over everything on the page */
   body::before,
   #col::after {
     content: "";
@@ -167,8 +164,7 @@
     background: var(--select);
     color: var(--text);
   }
-  /* The page keeps its selection while a menu or the sidebar has the focus, but only shows it
-     while it is being written in or the text styles act on it. */
+  /* The page keeps its selection, but shows it only while written in or styled. */
   html:not(:has(#fmt:focus-within, .lkp:not(.links))) .tiptap:not(.ProseMirror-focused) ::selection {
     background: transparent;
   }
@@ -194,7 +190,7 @@
     min-width: 0;
   }
 
-  /* ---------- buttons ---------- */
+  /* buttons */
   .ib {
     display: inline-grid;
     place-items: center;
@@ -267,7 +263,7 @@
       box-shadow 120ms var(--ease),
       color 120ms var(--ease);
   }
-  /* A press shrinks the control a little, unless the Mac is set to less motion. */
+  /* press feedback, unless the Mac is set to less motion */
   @media (prefers-reduced-motion: no-preference) {
     .btn:active,
     .ib:active {
@@ -292,7 +288,7 @@
     box-shadow: none;
   }
 
-  /* Out of sight until the Tab key reaches it. */
+  /* hidden until Tab reaches it */
   #skip {
     position: fixed;
     z-index: 90;
@@ -315,8 +311,8 @@
     white-space: nowrap;
   }
 
-  /* ---------- sidebar ---------- */
-  /* What stands on the ground takes the ground's colours. Menus open outside of both, and keep the page's. */
+  /* sidebar */
+  /* Ground colours here. Menus open outside of both and keep the page's. */
   #side,
   #panel {
     --text: var(--ground-text);
@@ -349,7 +345,7 @@
     font-size: 14px;
     line-height: 20px;
   }
-  /* Its buttons stand in line with the Mac's window buttons and with those of the page's header, 8px down. */
+  /* in line with the Mac's window buttons and the page header's, 8px down */
   .strip {
     height: 52px;
     flex: none;
@@ -359,7 +355,7 @@
     gap: 2px;
     padding: 8px 8px 0 84px;
   }
-  /* New page and Search. Their icons stand over those of the pages. */
+  /* New page and Search: icons line up with those of the pages */
   .sb {
     display: flex;
     align-items: center;
@@ -474,7 +470,7 @@
     flex: none;
     position: relative;
   }
-  /* It looks 20px wide but takes a click 24px wide. */
+  /* looks 20px wide, takes clicks 24px wide */
   .row .arr::before {
     content: "";
     position: absolute;
@@ -549,7 +545,7 @@
     bottom: -1px;
   }
   .row.end::after {
-    left: 22px; /* The page lands at the top level. */
+    left: 22px; /* drops at the top level */
   }
   .foot {
     display: flex;
@@ -557,7 +553,7 @@
     justify-content: space-between;
     padding: 8px;
   }
-  /* Cuts off the pages of a project while they slide in. */
+  /* clips a project's pages while they slide in */
   .tree {
     flex: 1;
     min-height: 0;
@@ -565,7 +561,7 @@
     flex-direction: column;
     overflow: clip;
   }
-  /* The open project's icon between a dot for each of the others. How many fit is worked out in Projects.tsx. */
+  /* open project's icon between dots for the others; Projects.tsx works out how many fit */
   .capsule {
     display: flex;
     padding: 0 4px;
@@ -599,7 +595,7 @@
   .capsule button:focus-visible {
     outline-offset: -2px;
   }
-  /* The list of all projects: the picker of a link cell, with a row for each project. */
+  /* project list: the link picker, with a row per project */
   .pop.projects {
     width: min(280px, calc(100vw - 16px));
     max-height: min(440px, var(--available-height));
@@ -613,7 +609,7 @@
     font-size: 13px;
     font-weight: 400;
   }
-  /* The folder of a project that has the name of another one. */
+  /* folder, when projects share a name */
   :is(.projects, .welcome) .cut:has(+ small) {
     padding-top: 4px;
   }
@@ -686,7 +682,7 @@
     gap: 8px;
     margin-top: 8px;
   }
-  /* In an open folder without pages, under where their names would stand. */
+  /* empty open folder: in line with page names */
   #nav .none[data-in] {
     padding-left: calc(var(--d) * 16px + 48px);
     line-height: 24px;
@@ -698,7 +694,7 @@
     width: 8px;
     height: 100%;
     cursor: col-resize;
-    z-index: 6; /* Over a cover. */
+    z-index: 6; /* over a cover */
   }
   .grips.left {
     right: auto;
@@ -707,7 +703,7 @@
   .grips::after {
     content: "";
     position: absolute;
-    inset: 20px 3px; /* The straight part of the page's edge. */
+    inset: 20px 3px; /* the straight part of the page's edge */
     background: var(--ring);
     opacity: 0;
     transition: opacity 120ms;
@@ -721,7 +717,7 @@
     outline: none;
   }
 
-  /* ---------- page ---------- */
+  /* page */
   #col {
     position: relative;
     flex: 1;
@@ -734,7 +730,7 @@
     background: var(--bg);
     box-shadow: 0 0 0 1px var(--ground-line);
   }
-  /* The wash lies over lanes, cards and boxes too, so all of them take the theme's colours. Below menus. */
+  /* The wash lies over lanes, cards and boxes too, so all take the theme's colours. Below menus. */
   #col::before,
   #col::after {
     content: "";
@@ -749,11 +745,11 @@
   #col::after {
     opacity: var(--page-grain);
   }
-  /* Beside the sidebar, not under it: on a narrow window the scrim stands between the two. */
+  /* Beside the sidebar, not under it: on a narrow window the scrim is between the two. */
   #side + #col {
     margin-left: 0;
   }
-  /* The ground over the page moves the window too. */
+  /* the ground over the page also moves the window */
   #edge {
     position: fixed;
     inset: 0 0 auto;
@@ -791,7 +787,7 @@
   #crumbs li {
     display: flex;
     align-items: center;
-    flex-shrink: 1000; /* The pages above give way before the open one does, down to their icons. */
+    flex-shrink: 1000; /* pages above shrink to their icons before the open one does */
     min-width: 40px;
     color: var(--muted);
   }
@@ -861,13 +857,13 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    scroll-padding-top: 52px; /* What gets the focus never stops under a database's header. */
+    scroll-padding-top: 52px; /* focus never stops under a database's header */
     position: relative;
   }
   .cover {
     height: 148px;
     position: relative;
-    z-index: 5; /* Over the wash: a cover keeps its colour. */
+    z-index: 5; /* over the wash: a cover keeps its colour */
   }
   .cover .btn {
     position: absolute;
@@ -945,7 +941,7 @@
   .results .nil {
     padding: 28px 16px;
   }
-  /* Empty Trash: as tall as the bare line was (40 + 24 + 40). */
+  /* Empty Trash: as tall as the bare line (40 + 24 + 40) */
   .nil.none {
     display: flex;
     flex-direction: column;
@@ -962,7 +958,7 @@
     color: var(--muted);
   }
 
-  /* ---------- blocks ---------- */
+  /* blocks */
   .blocks {
     position: relative;
     margin-top: 20px;
@@ -992,7 +988,7 @@
     opacity: 1;
     pointer-events: auto;
   }
-  /* The room for the handle belongs to the text, so a block can be dropped there. */
+  /* The handle's room belongs to the text, so a block can be dropped there. */
   .tiptap {
     margin-left: -60px;
     padding-left: 60px;
@@ -1050,7 +1046,7 @@
   .tiptap li[data-checked="true"] > div > p:first-child {
     color: var(--muted);
   }
-  /* The box is 18px, the part that takes the click 24px. */
+  /* 18px box, 24px click area */
   input[type="checkbox"] {
     appearance: none;
     display: grid;
@@ -1213,13 +1209,13 @@
     color: var(--muted);
     pointer-events: none;
   }
-  /* Only the line with the cursor says what it is for, or the only line of an empty page. */
+  /* Placeholder only on the cursor's line, or the only line of an empty page. */
   .tiptap:not(.ProseMirror-focused) .is-empty:not(.is-editor-empty)::before,
   .tiptap:not(.ProseMirror-focused) .callout.is-empty > p::before {
     content: none !important;
   }
 
-  /* ---------- menus ---------- */
+  /* menus */
   .pop {
     min-width: 196px;
     max-width: 320px;
@@ -1241,7 +1237,7 @@
       transform: scale(0.98);
     }
   }
-  /* It has the focus itself after a click opened it. Its items show theirs. */
+  /* has the focus itself after a click; its items show theirs */
   .menu:focus-visible {
     outline: none;
   }
@@ -1257,7 +1253,7 @@
   .mi > svg {
     color: var(--muted);
   }
-  /* A tick takes its room before it is there, so the menu keeps its width. */
+  /* reserves the tick's room, so the menu keeps its width */
   .held .mi[role="menuitemcheckbox"][data-unchecked] {
     padding-right: 36px;
   }
@@ -1303,7 +1299,7 @@
   }
   #slash {
     position: fixed;
-    z-index: 38; /* Below the sidebar of a narrow window, like the text styles. */
+    z-index: 38; /* below a narrow window's sidebar, like the text styles */
     transition: none;
     max-height: 360px;
   }
@@ -1313,10 +1309,10 @@
   #slash .gl {
     padding-top: 6px;
   }
-  /* A fade at an edge the list can still scroll past. Takes no room: each one pulls the next box back over itself. */
+  /* Fades at edges that can still scroll. They take no room: each pulls the next box back over itself. */
   @supports (animation-timeline: scroll()) {
     #slash {
-      scroll-padding-block: 24px; /* The arrow keys never leave the current row under a fade. */
+      scroll-padding-block: 24px; /* arrow keys never leave the current row under a fade */
     }
     #slash::before,
     #slash::after {
@@ -1411,12 +1407,12 @@
     outline-offset: -1px;
   }
 
-  /* The picker of a link cell. Its list scrolls, so the search field and the line under it always show. */
+  /* link picker: only its list scrolls, so the search field and the line under it always show */
   .pop.links {
     display: flex;
     flex-direction: column;
   }
-  /* Above its cell it stays as high as it opened. A shorter list would move the search field while typing. */
+  /* Above its cell it keeps its opened height, or the search field would move while typing. */
   .links[data-side="top"] {
     min-height: min(var(--opened), var(--available-height));
   }
@@ -1428,17 +1424,17 @@
     min-height: 0;
     overflow: auto;
   }
-  /* The list scrolls, so it would cut a ring that stands outside the button. */
+  /* The scrolling list would cut a ring outside the button. */
   .links .ib:focus-visible {
     outline-offset: -2px;
   }
-  /* The last column is kept free for Open, so that a second click on a row never lands on it. */
+  /* The last column is kept for Open, so a second click on a row never lands on it. */
   .links li {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 28px;
     align-items: center;
   }
-  /* A row in the trash has no box; its name stands under the others. */
+  /* trashed row: no box, name in line with the others */
   .links li.gone {
     display: flex;
     gap: 10px;
@@ -1446,7 +1442,7 @@
     padding: 0 10px 0 28px;
   }
 
-  /* ---------- the theme panel ---------- */
+  /* theme panel */
   .pop#theme {
     width: 340px;
     max-width: calc(100vw - 16px);
@@ -1483,7 +1479,7 @@
     border-radius: 10px;
     background: var(--box);
   }
-  /* The buttons stand in the corner, where no handle comes. */
+  /* in the corner, where no handle comes */
   .colours > .ib {
     position: absolute;
     right: 6px;
@@ -1497,7 +1493,7 @@
     height: 230px;
     touch-action: none;
   }
-  /* A dot every 11px, in the colour that is under it: hues around the centre, grey at it. */
+  /* a dot every 11px in the colour under it: hues around the centre, grey at it */
   .field::before {
     content: "";
     position: absolute;
@@ -1675,7 +1671,7 @@
     margin-left: 8px;
   }
 
-  /* ---------- dialogs ---------- */
+  /* dialogs */
   .shade,
   #scrim {
     position: fixed;
@@ -1685,7 +1681,7 @@
   .shade {
     z-index: 70;
   }
-  /* A question asked from a dialog dims that dialog too. */
+  /* a question asked from a dialog dims that dialog too */
   .shade.over {
     z-index: 72;
   }
@@ -1696,7 +1692,7 @@
     z-index: 39;
   }
   #scrim.clear {
-    background: none; /* The page shows what the theme does to it. */
+    background: none; /* the page shows what the theme does */
   }
   .dialog {
     position: fixed;
@@ -1834,7 +1830,7 @@
   #toast {
     position: fixed;
     z-index: 80;
-    pointer-events: auto; /* Also while a dialog is open. */
+    pointer-events: auto; /* also while a dialog is open */
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
@@ -1843,7 +1839,7 @@
     gap: 16px;
     width: max-content;
     max-width: calc(100vw - 32px);
-    /* The page turned around: deep on a light one, pale on a dark one. */
+    /* the page inverted: deep on a light one, pale on a dark one */
     background: var(--text);
     color: var(--bg);
     border-radius: 8px;
@@ -1862,7 +1858,7 @@
     }
   }
   #toast button {
-    flex: none; /* A long message wraps, "Undo" does not. */
+    flex: none; /* a long message wraps, "Undo" does not */
     font-weight: 600;
     padding: 2px 8px;
     margin-right: -8px;
@@ -1877,7 +1873,7 @@
     outline-color: currentColor;
   }
 
-  /* ---------- first launch ---------- */
+  /* first launch */
   .welcome {
     flex: 1;
     display: flex;
@@ -1931,8 +1927,8 @@
     }
   }
 
-  /* ---------- databases ---------- */
-  /* An open row: cards on the ground in the side panel, on the page when it is opened in full. */
+  /* databases */
+  /* open row: cards on the ground in the side panel, on the page in full view */
   .sheet {
     flex: none;
     padding: 14px 20px;
@@ -1943,10 +1939,10 @@
       var(--lift);
   }
   .sheet > * {
-    --box: var(--bg); /* Code and callouts, which would not show on a card of their own colour. */
+    --box: var(--bg); /* code and callouts, which would not show on a card of their own colour */
   }
   .details {
-    max-width: 768px; /* The cards are as wide as the text of any other page. */
+    max-width: 768px; /* as wide as the text of other pages */
     gap: 12px;
     padding: 24px;
   }
@@ -1971,7 +1967,7 @@
     align-self: flex-start;
     margin: 0;
   }
-  /* On the ground, where the page's own two can be the wrong way round: a card, and on it what is lighter there. */
+  /* On the ground, the page's own two can be the wrong way round. */
   #panel [role="tablist"] {
     --track: var(--box);
     --thumb: light-dark(var(--bg), var(--raise));
@@ -1987,7 +1983,7 @@
   .details .sheet.nil {
     padding-block: 28px;
   }
-  /* A row's history: what changed and when, under it from what to what, and Restore. */
+  /* row history: what changed and when, old and new value below, and Restore */
   .changes {
     container: changes / inline-size;
     padding-block: 2px;
@@ -1997,7 +1993,7 @@
   .changes li {
     position: relative;
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) auto 50px; /* The last is as wide as Restore, so the values get the rest. */
+    grid-template-columns: 18px minmax(0, 1fr) auto 50px; /* last: as wide as Restore, so the values get the rest */
     gap: 4px 10px;
     margin-inline: -20px;
     padding: 12px 20px;
@@ -2075,7 +2071,7 @@
     grid-column: 4;
     justify-self: end;
   }
-  /* Refused while another one is at work. That is mostly too short to see, so it waits a moment and does not flicker. */
+  /* Refused while another one runs; delayed, so a short wait does not flicker. */
   .changes .lk[aria-disabled="true"] {
     color: color-mix(in srgb, var(--accent) 45%, transparent);
     cursor: default;
@@ -2085,15 +2081,15 @@
     display: block;
     margin: 12px auto;
   }
-  /* No room for a name beside the longest time. */
+  /* no room for a name beside the longest time */
   @container changes (max-width: 400px) {
     .changes :is(.name, .when) {
       grid-column: 2 / -1;
       justify-self: start;
     }
   }
-  /* Its text stands under the labels of the properties. The room beside it holds the block buttons.
-     The heading, the text and the space under it reach the card's edges, so a press anywhere is a press on one of them. */
+  /* Text stands under the property labels; the room beside it holds the block buttons.
+   Heading, text and the space below reach the card's edges, so every press lands on one of them. */
   .notes {
     display: flex;
     flex-direction: column;
@@ -2135,7 +2131,7 @@
     display: flex;
     gap: 16px;
   }
-  /* From the label to the card's edge. */
+  /* from the label to the card's edge */
   .props > div + div::before {
     content: "";
     position: absolute;
@@ -2165,7 +2161,7 @@
     align-items: flex-end;
     justify-content: center;
   }
-  /* A date stays on one line, and a choice gets as much room: a long label gives way, down to its first letters. */
+  /* Dates stay on one line, choices get as much room; a long label shrinks to its first letters. */
   @container props (width > 190px) {
     .props > div:has(> dd > button.cell) {
       gap: 8px;
@@ -2175,14 +2171,14 @@
       min-width: 0;
     }
     .props dd:has(> button.cell) {
-      flex: 1 9999 auto; /* First it wraps its choices, then the label is cut. */
+      flex: 1 9999 auto; /* first wraps its choices, then the label is cut */
       min-width: auto;
       max-width: calc(100% - 78px);
       margin-left: auto;
       white-space: nowrap;
     }
   }
-  /* No room for a value beside its label. */
+  /* no room for a value beside its label */
   @container props (max-width: 190px) {
     .props > div {
       flex-direction: column;
@@ -2208,7 +2204,7 @@
     font-variant-numeric: tabular-nums;
     min-width: 0;
   }
-  /* Typed values are plain text. Their field shows under the pointer, a little wider than the text. */
+  /* Plain text until hovered; the field is a little wider than the text. */
   .props .cell {
     height: 30px;
     border-radius: 8px;
@@ -2233,7 +2229,7 @@
   .props input.cell:not([readonly]):hover {
     background: var(--bg);
   }
-  /* What opens a picker is a button of its own. */
+  /* what opens a picker looks like a button */
   .props :is(button.cell, input[type="date"], .linked .ib) {
     border: 1px solid var(--ctl);
     border-radius: 15px;
@@ -2261,7 +2257,7 @@
     stroke-width: 1.8;
     color: var(--muted);
   }
-  /* All choices show, on more lines when there are many. The button is the outline, so they need none. */
+  /* All choices show, on more lines if needed. The button is the outline, so they need none. */
   .props .cell .pills {
     flex-wrap: wrap;
     gap: 0 14px;
@@ -2362,15 +2358,15 @@
     margin: 0;
     padding-right: 4px;
   }
-  /* Linked rows. The names give way, the number of the others does not. */
+  /* linked rows: names shrink, the count does not */
   .lnk {
     gap: 6px;
   }
-  /* Select choices: an outlined chip with a dot of the choice's colour. A card's other values are chips without one. */
+  /* Select choices: outlined chip with a coloured dot. A card's other values have no dot. */
   .pill,
   .chip {
     display: inline-block;
-    vertical-align: top; /* Cut text stands on its lower edge, which left room under it and set it too high. */
+    vertical-align: top; /* cut text stands on its lower edge, which set it too high */
     padding: 0 7px;
     border: 1px solid var(--line2);
     border-radius: 6px;
@@ -2416,7 +2412,7 @@
   :is(.pill, .ev)[data-c="red"] {
     --dot: var(--dot-red);
   }
-  /* Only its colour, on the button that changes it. */
+  /* only its colour, on the button that changes it */
   .pill:empty {
     display: block;
     border: 0;
@@ -2433,7 +2429,7 @@
     display: flex;
     flex-direction: column;
   }
-  /* The database's own header: it stays in sight while the rows scroll under it. */
+  /* database header: stays in sight while rows scroll under it */
   #dbbar {
     position: sticky;
     top: 0;
@@ -2470,7 +2466,7 @@
   }
   .dbt h1 {
     min-width: 0;
-    padding-top: 2px; /* Its letters stand high in their line. */
+    padding-top: 2px; /* its letters stand high in their line */
     font: 600 17px/26px var(--head);
   }
   .dbt h1 span {
@@ -2503,7 +2499,7 @@
     gap: 4px;
     min-width: 0;
   }
-  /* The views, as one switch. */
+  /* view switch */
   [role="tablist"] {
     flex: none;
     display: flex;
@@ -2562,23 +2558,23 @@
   .scx {
     overflow-x: auto;
     min-width: 0;
-    display: flex; /* The fade below sits after the table, held at the right edge. */
+    display: flex; /* the fade below sits after the table, at the right edge */
   }
   .tbl {
     flex: none;
   }
-  /* The Name column stays while the others scroll under it, when the table has room to show some of them beside it. */
+  /* The Name column stays while others scroll, when there is room to show some beside it. */
   .scx {
     container: scx / inline-size;
   }
   @container scx (min-width: 420px) {
     .tbl tr > :is(th, td):first-child:not([colspan]) {
       position: sticky;
-      left: min(0px, calc(100cqi - var(--first, 0px) - 160px)); /* A wide one slides partly off, so the others keep some room. */
+      left: min(0px, calc(100cqi - var(--first, 0px) - 160px)); /* a wide one slides partly off, so the others keep some room */
       z-index: 1;
     }
     .tbl :where(tr > :first-child) {
-      background: var(--bg); /* Weakest rule: a hovered or open row paints over it. */
+      background: var(--bg); /* weakest rule: a hovered or open row paints over it */
     }
   }
   @supports (animation-timeline: scroll()) {
@@ -2641,7 +2637,7 @@
     box-shadow: inset 2px 0 0 var(--ring);
   }
   .tbl th {
-    position: relative; /* For its edge. The first one is sticky in a wide table. */
+    position: relative; /* for its edge; the first one is sticky in a wide table */
   }
   /* Inside its own header: the next one would lie over it. */
   .rsz {
@@ -2724,7 +2720,7 @@
   .new:focus-visible {
     outline-offset: -2px;
   }
-  /* In a table that scrolls sideways its label stays in sight. */
+  /* label stays in sight when the table scrolls sideways */
   .tbl .new > * {
     position: sticky;
     left: 10px;
@@ -2777,8 +2773,7 @@
   }
   .board {
     display: grid;
-    /* All lanes share the width while each gets 144px. When they do not fit, --k of them show and 48px of the next
-       one, so that it is clear there are more. */
+    /* Lanes share the width, 144px each at least. If they do not fit, --k show, and 48px of the next. */
     --k: 1;
     --share: calc((100cqw + 12px) / var(--n) - 12px);
     --lane-min: min(calc((100cqw - 48px) / var(--k) - 12px), calc(var(--share) + max(0px, 144px - var(--share)) * 1000));
@@ -2852,7 +2847,7 @@
     background: var(--card);
     font-size: 14px;
   }
-  /* A long lane draws only the cards near the screen. */
+  /* long lanes draw only the cards near the screen */
   .card:nth-of-type(n + 13) {
     content-visibility: auto;
     contain-intrinsic-size: auto none auto 72px;
@@ -3005,7 +3000,7 @@
   .dh .ib:focus-visible {
     opacity: 1;
   }
-  /* A chip's dot has the colour of the row's first Select value. */
+  /* dot: colour of the row's first Select value */
   .ev {
     display: block;
     width: 100%;
@@ -3038,7 +3033,7 @@
   .ev.cur {
     box-shadow: 0 0 0 2px var(--ring);
   }
-  /* A formula's result. The mark says that linked rows were empty; its words are in the field's name and title. */
+  /* formula result; the mark means linked rows were empty, as its name and title say */
   .wrong {
     color: var(--danger);
   }
@@ -3080,19 +3075,19 @@
     margin-left: 4px;
     vertical-align: -2px;
   }
-  /* Refused, but the keys still reach it: it looks like `data-disabled`, with a focus ring that is not dimmed. */
+  /* Refused but focusable: looks like `data-disabled`, with a focus ring that is not dimmed. */
   .mi[aria-disabled="true"]:not([data-disabled]) {
     background: none;
   }
   .mi[aria-disabled="true"]:not([data-disabled]) > * {
     opacity: 0.45;
   }
-  /* Why, under it. It wraps in the width the items give the menu. */
+  /* the reason; wraps in the width the items give the menu */
   .gl.why {
     width: 0;
     min-width: 100%;
   }
-  /* The formula editor. In a low window the field and the buttons under it give way and scroll; the line and Save always show. */
+  /* Formula editor. In a low window the field and buttons scroll; the line and Save always show. */
   .pop.fx {
     display: flex;
     flex-direction: column;
@@ -3104,7 +3099,7 @@
     flex: none;
   }
   .pop.fx textarea {
-    field-sizing: content; /* Grows with a long formula; where it is not known, three lines that scroll. */
+    field-sizing: content; /* grows with a long formula; without support, three lines that scroll */
     flex: 0 1 auto;
     min-height: 54px;
     max-height: 154px;
@@ -3126,9 +3121,9 @@
     border-color: var(--danger);
   }
   .fx .line {
-    min-height: 40px; /* Two lines, so that the buttons under it do not jump while typing. */
+    min-height: 40px; /* two lines, so the buttons below do not jump while typing */
     margin: 6px 8px 0;
-    max-height: 80px; /* Four lines, then it scrolls. */
+    max-height: 80px; /* four lines, then it scrolls */
     overflow: hidden;
     overflow-wrap: anywhere;
     color: var(--muted);
@@ -3213,7 +3208,7 @@
     border-radius: 6px;
     padding: 0 8px;
   }
-  /* No frame: a row's details sit on the ground beside the page, which keeps room for its own header. */
+  /* No frame: details sit on the ground beside the page, which keeps room for its header. */
   #col:has(+ #panel) {
     min-width: 320px;
   }
@@ -3251,17 +3246,16 @@
     font-size: 13px;
     margin-left: 4px;
     font-variant-numeric: tabular-nums;
-    line-height: 16px; /* Two lines of a long count fit the bar. */
+    line-height: 16px; /* two lines of a long count fit the bar */
   }
-  /* No room for the count, only for a screen reader's. */
+  /* no room for the count: screen readers only */
   @container rowbar (max-width: 210px) {
     #panel .bar .n {
       position: absolute;
       clip-path: inset(50%);
     }
   }
-  /* Too narrow for the labels (a side panel open, a small window): the views show as icons, New as its plus. The names stay
-     for screen readers and as tooltips. */
+  /* Too narrow for labels: views show as icons, New as its plus. Names stay for screen readers, tooltips. */
   #dbbar {
     container: dbbar / inline-size;
   }
@@ -3284,7 +3278,7 @@
       white-space: nowrap;
     }
   }
-  /* Not even room for both: the title on one line, the rest under it. */
+  /* narrower still: the title on one line, the rest under it */
   @container dbbar (max-width: 440px) {
     .dbt {
       flex-basis: 100%;
@@ -3302,9 +3296,8 @@
     }
   }
 
-  /* Nothing moves when the keyboard asked for it, or when the Mac is set to less motion.
-     Everything that moves is named here, by class or id. With `*` or a tag such as `button`, the first key after a
-     click works out the style of every cell again, which takes over 100 ms in a table of 2,000 rows. */
+  /* No motion after a key press or with reduced motion. Name each moving thing by class or id:
+   with `*` or a tag, the first key after a click restyles every cell, over 100 ms at 2,000 rows. */
   [data-keys] :is(.btn, .ib, .mi, .sb, .fold, .fold svg, .row, .row .go, .row .arr svg, .tab, .pop, #panel, #toast) {
     transition: none !important;
   }

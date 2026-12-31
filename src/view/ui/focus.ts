@@ -1,11 +1,11 @@
 import { createContext, type FocusEvent, type KeyboardEvent, type RefObject, useContext, useRef } from "react";
 
-/** Tab goes round inside a popover or a dialog, and selects the text of a field it comes back to. */
+/** Keeps Tab inside a popover or a dialog, and selects the text of a field it comes to. */
 export const keepTab = (event: KeyboardEvent<HTMLElement>) => {
   if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
   const box = event.currentTarget;
   const at = document.activeElement;
-  if (!box.contains(at)) return; // React passes on what happens in a menu or a question opened from it.
+  if (!box.contains(at)) return; // React passes on events of a menu or a question opened from it.
   const stops = [...box.querySelectorAll<HTMLElement>("a[href], button, input, textarea, [tabindex]")].filter((each) => each.tabIndex >= 0 && !each.matches(":disabled") && each.checkVisibility());
   const [first, last] = [stops[0], stops.at(-1)];
   if (first && (event.shiftKey ? at !== first && at !== box : at !== last)) return;
@@ -16,7 +16,7 @@ export const keepTab = (event: KeyboardEvent<HTMLElement>) => {
   if (to instanceof HTMLInputElement) to.select();
 };
 
-/** Presses another key for the one pressed. The library knows only that one. */
+/** Sends another key instead, as the library knows only that one. */
 export const pressInstead = (event: KeyboardEvent, key: string) => {
   event.preventDefault();
   event.target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -25,15 +25,12 @@ export const pressInstead = (event: KeyboardEvent, key: string) => {
 /** The open popup's own `close`, from its root to its content. */
 export const Closing = createContext<RefObject<{ close: () => void } | null> | null>(null);
 
-/**
- * For the content of a popup: closes it when something else takes the focus, such as the search that ⌘K opens. Base UI
- * would leave it open, over what came. A click elsewhere is not for here: that closes by itself, and may be on its button.
- */
+/** Base UI leaves a popup open when something like ⌘K search takes the focus. It handles only clicks. */
 export const useLeaving = () => {
   const root = useContext(Closing);
   const inside = useRef(false);
   return {
-    // React also passes on the focus of a menu or a question that was opened from the popup.
+    // React also passes on the focus of a menu or a question opened from the popup.
     onFocus: () => void (inside.current = true),
     onBlur: ({ currentTarget, relatedTarget }: FocusEvent<HTMLElement>) => {
       inside.current = false;
@@ -46,7 +43,7 @@ export const useLeaving = () => {
 /** Nothing has the focus. Inside a popup Base UI then gives it to the popup itself. */
 export const isLost = () => document.activeElement === document.body || !!document.activeElement?.matches(".pop, .dialog");
 
-/** For `finalFocus`: `focus` runs once the popup has gone, unless something else has the focus by then. */
+/** For `finalFocus`: runs `focus` once the popup has gone, unless something else has the focus. */
 export const ifLost = (focus: () => unknown) => () => {
   setTimeout(() => document.activeElement === document.body && focus());
   return false;

@@ -35,19 +35,17 @@ export const VIEWS: [View, string, "table" | "board" | "cal"][] = [
   ["board", "Board", "board"],
   ["calendar", "Calendar", "cal"],
 ];
-/** The tab each database shows, and what Search rows holds: for this session only, never saved. */
-// By project too: a copy has the same ids.
+/** For this session only, never saved. Keyed by project too: a copy has the same ids. */
 const tabs = new Map<string, View>();
 const searches = new Map<string, string>();
 const keyOf = (database: string) => `${getState().folder}\n${database}`;
 export const tabOf = (database: string) => tabs.get(keyOf(database)) ?? "table";
-/** Opens a database on one of its tabs. */
 export const openDatabase = (id: string, view: View) => {
   tabs.set(keyOf(id), view);
   return openPage(id);
 };
 
-/** The rows in the order the database's current tab shows them. */
+/** In the order of the database's current tab. */
 export const rowsInView = (pages: readonly Page[], database: Page, today: string) => {
   const schema = schemaOf(database);
   return schema && schema !== "unreadable" ? shownRows(pages, database.id, schema, schema.tabs[tabOf(database.id)], today, searches.get(keyOf(database.id))) : [];
@@ -57,7 +55,7 @@ const focusTitleOf = (row: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`#db tr[data-row="${row}"] td.nm input`)?.focus());
 const focusSoon = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
-/** A database: a header with its icon, title and views, and the current view. `icon` is the page's icon picker. */
+/** `icon` is the page's icon picker. */
 export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   const schema = schemaOf(page);
   const pages = useStore((state) => state.pages);
@@ -103,7 +101,7 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
     void editTab(page.id, view, () => ({ filter: {}, ...(sort && { sort: null }) }));
     focusSoon("#db-filter");
   };
-  /** A new row: search is cleared and the filter's values are given, so it stays in sight. */
+  /** Clears the search, so the new row stays in sight. */
   const add = async (open: boolean) => {
     setQuery(null);
     const row = await addRow(page.id, view);
@@ -230,7 +228,6 @@ export function DatabasePage({ page, icon }: { page: Page; icon: ReactNode }) {
   );
 }
 
-/** Which column a Board groups by, or a Calendar places rows by. */
 function ByMenu({ database, schema, view }: { database: string; schema: DatabaseSchema; view: "board" | "calendar" }) {
   const type = view === "board" ? "select" : "date";
   const candidates = schema.columns.filter((column) => column.type === type);
@@ -254,7 +251,6 @@ function ByMenu({ database, schema, view }: { database: string; schema: Database
   );
 }
 
-/** Tick boxes for every Select, Multi-select and Checkbox column, and for formulas that give text or Yes/No. */
 function FilterButton({ database, schema, view, on }: { database: string; schema: DatabaseSchema; view: View; on: boolean }) {
   const tick = (column: string, value: string | boolean, ticked: boolean) =>
     void editTab(database, view, (now) => {
@@ -285,11 +281,11 @@ function FilterButton({ database, schema, view, on }: { database: string; schema
 
 /** At most this many values of a text formula are offered. */
 const OFFERED = 20;
-/** Its own component, so that the values are only gathered while the filter is open. */
+/** Its own component, so the values are only gathered while the filter is open. */
 function Ticks({ database, schema, filter, tick }: { database: string; schema: DatabaseSchema; filter: Tab["filter"]; tick: (column: string, value: string | boolean, on: boolean) => void }) {
   const pages = useStore((state) => state.pages);
   const today = useStore((state) => state.today);
-  // What was ticked when this opened stays listed, so taking a tick away does not take its box away too.
+  // What was ticked at opening stays listed, so an unticked box does not vanish.
   const [opened] = useState(filter);
   const columns = schema.columns.flatMap((column) => {
     const kind = kindOf(pages, database, column);
@@ -333,7 +329,7 @@ function Ticks({ database, schema, filter, tick }: { database: string; schema: D
   });
 }
 
-/** A tick box that shows a click at once; the saved value wins when it comes back. Keeps its focus throughout. */
+/** Shows a click at once; the saved value wins when it comes back. Keeps its focus throughout. */
 function Tick({ label, saved, change }: { label: string; saved: boolean; change: (on: boolean) => void }) {
   const [on, setOn] = useState(saved);
   useEffect(() => setOn(saved), [saved]);
@@ -350,13 +346,12 @@ function Tick({ label, saved, change }: { label: string; saved: boolean; change:
   );
 }
 
-/** One column, ascending or descending, or no sort. The table's column menus change the same setting. */
 function SortMenu({ database, schema, view }: { database: string; schema: DatabaseSchema; view: View }) {
   const pages = useStore((state) => state.pages);
   const columns = shownColumns(pages, database, schema);
   const sort = schema.tabs[view].sort;
   const column = columnIn(columns, sort?.column);
-  /** Worked out from the sort as saved when the change gets its turn. */
+  /** Works on the sort as saved when the change gets its turn. */
   const sortBy = (next: (now: Tab["sort"]) => Tab["sort"]) => void editTab(database, view, (now) => ({ sort: next(now.sort) }));
   return (
     <DropdownMenu>
@@ -388,7 +383,7 @@ function SortMenu({ database, schema, view }: { database: string; schema: Databa
   );
 }
 
-/** The database's title. It has no text to save it with, so it is saved on its own. */
+/** Saved on its own: a database has no text to save the title with. */
 function DbTitle({ page }: { page: Page }) {
   const own = useRef<HTMLSpanElement>(null);
   const locked = useStore((state) => state.locked);
@@ -413,7 +408,7 @@ function DbTitle({ page }: { page: Page }) {
           const here = event.currentTarget;
           if (!(event.nativeEvent as InputEvent).isComposing && here.textContent === "") here.replaceChildren();
         }}
-        // Saved once, when the title loses the focus (Enter, a click elsewhere, or leaving the page).
+        // Saved once, on blur.
         onBlur={(event) => {
           const next = (event.currentTarget.textContent ?? "").replace(/\s*\n\s*/g, " ").trim();
           if (next !== (livePage(page.id)?.title ?? next)) renamePage(page.id, next, folder);
@@ -428,14 +423,14 @@ function DbTitle({ page }: { page: Page }) {
   );
 }
 
-/** Fills its container while the Name column takes the room that is left, else is as wide as its columns. */
+/** Fills its container while the Name column is auto, else is as wide as its columns. */
 const tableSize = (widths: readonly (number | null)[]) => {
   const sum = widths.reduce<number>((all, width) => all + (width ?? 0), 0);
   const auto = widths.includes(null);
   const px = (width: number | null | undefined) => (width == null ? "" : `${width}px`);
   return { width: auto ? "" : px(sum), minWidth: auto ? px(Math.max(690, 240 + sum)) : "", "--first": px(widths[0]) };
 };
-/** Widths that are not in the schema yet, by table: of the edge being dragged, and of the saves on their way. */
+/** Widths not in the schema yet, by table: of the edge being dragged, and of saves on their way. */
 const asked = new Map<string, { saves: number; saving: Widths; moving: Widths | null }>();
 const askedOf = (key: string) => asked.get(key) ?? { saves: 0, saving: {}, moving: null };
 const ask = (key: string, change: Partial<ReturnType<typeof askedOf>>) => {
@@ -515,7 +510,7 @@ function Table({ database, schema, rows, pages, today, add }: TableProps) {
   );
 }
 
-/** Never a sum with a row missing from it: with an error among the rows, their number shows instead. */
+/** Never a sum with a row missing: with errors among the rows, their number shows instead. */
 function FormulaSum({ pages, database, column, results }: { pages: readonly Page[]; database: string; column: Column; results: readonly Result[] }) {
   const errors = results.filter((each) => each.kind === "error").length;
   if (errors) return <b>{`${errors} ${errors === 1 ? "error" : "errors"}`}</b>;
@@ -528,7 +523,7 @@ function FormulaSum({ pages, database, column, results }: { pages: readonly Page
   );
 }
 
-/** One value can stand in every row, such as a share of a total. Then every row draws again, but only the cell that shows it. */
+/** A share of a total changes in every row; only the cell that shows it draws again. */
 const Cell = memo(
   CellEditor,
   (a, b) =>
@@ -540,7 +535,7 @@ const Cell = memo(
 );
 
 type RowProps = { row: Page; columns: readonly Side[]; numeric: ReadonlySet<string>; results: readonly Result[]; links: ReadonlyMap<string, Links>; current: boolean };
-/** Each edit brings a whole new page list; a row draws again only when its own values, its results, its links or the columns changed. */
+/** Each edit brings a new page list; a row draws again only when what it shows changed. */
 const Row = memo(
   function Row({ row, columns, numeric, results, links, current }: RowProps) {
     let formulas = 0;
@@ -565,7 +560,7 @@ const Row = memo(
 const newId = () => crypto.randomUUID();
 /** A column just added starts with its name being typed. */
 let renameFirst: string | null = null;
-/** The column being dragged. Kept here, not read from dataTransfer: WebKit hides a custom type there during the drag. */
+/** Not read from dataTransfer: WebKit hides a custom type there during the drag. */
 let draggedColumn: string | null = null;
 
 type HeaderProps = {
@@ -583,7 +578,6 @@ type HeaderProps = {
 };
 function Header({ database, schema, column, width, pages, first, numeric, sort }: HeaderProps) {
   const [renaming, setRenaming] = useState(() => renameFirst === column.id);
-  /** What the popover on this header edits. */
   const [editing, setEditing] = useState<"choices" | "formula" | null>(null);
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -601,7 +595,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
       columns: now.columns.map((each) => (each.id === column.id ? { ...each, ...(typeof patch === "function" ? patch(each) : patch) } : each)),
     }));
   const rename = (name: string) => (otherSide ? editBack(name) : change({ name }));
-  /** Names the other side of this link, which also shows it. It is stored with the main column. */
+  /** Names the other side of this link. It is stored with the main column. */
   const editBack = (back: string) =>
     editSchema(column.from ?? database, (now) => ({ ...now, columns: now.columns.map((each) => (each.id === column.id ? { ...each, back } : each)) }));
   const linkTo = (target: string) => edit((now) => {
@@ -626,10 +620,10 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
       return { ...now, columns: now.columns.toSpliced(from, 1).toSpliced(to, 0, now.columns[from]!) };
     });
     requestAnimationFrame(() => {
-      // The menu left focus on nothing. If the save was slow and the user has gone elsewhere since, leave it there.
+      // The menu left the focus on nothing. If the user went elsewhere during a slow save, leave it there.
       if (document.activeElement && document.activeElement !== document.body) return;
       own.current?.focus();
-      // To focus(), a header under the fixed first column is in view already: scroll it out from there.
+      // focus() does not scroll out a header that is under the fixed first column.
       const cell = own.current?.closest("th");
       const first = cell?.parentElement?.firstElementChild;
       if (!cell || !first || first === cell) return;
@@ -645,8 +639,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
       aria-label={column.name || "Untitled"} // Or its edge would be part of its name.
       className={cn(numeric && "num", over && "over")}
       aria-sort={sort ? (sort.desc ? "descending" : "ascending") : undefined}
-      // The cell drags, not its button, as a board card and a sidebar row do: WebKit drops nothing on a header
-      // whose draggable button is both the thing dragged and the thing under the pointer.
+      // The cell drags, not its button: WebKit drops nothing on a header whose button is the thing dragged.
       draggable={!renaming && !otherSide}
       onDragStart={(event) => {
         if (event.currentTarget.querySelector(".rsz.on")) return event.preventDefault(); // Its edge is being dragged.
@@ -673,7 +666,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
       onDrop={(event) => {
         setOver(false);
         const id = draggedColumn;
-        draggedColumn = null; // The header is drawn anew in its place, so its own dragend may never come.
+        draggedColumn = null; // The header is drawn anew, so its own dragend may never come.
         if (!id) return;
         event.preventDefault();
         if (id === column.id) return;
@@ -682,7 +675,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
           const to = now.columns.findIndex((each) => each.id === column.id);
           if (from < 0) return now;
           const rest = now.columns.toSpliced(from, 1);
-          if (to < 0) return { ...now, columns: [...rest, now.columns[from]!] }; // On an other side, which come after all own ones.
+          if (to < 0) return { ...now, columns: [...rest, now.columns[from]!] }; // Dropped on an other side: those come after all own columns.
           return { ...now, columns: rest.toSpliced(rest.findIndex((each) => each.id === column.id) + (from < to ? 1 : 0), 0, now.columns[from]!) };
         });
       }}
@@ -717,8 +710,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
           <DropdownMenu open={menu} onOpenChange={setMenu}>
             <DropdownMenuTrigger
               ref={own}
-              // The menu opens on the click, not on the press: that can start a drag. The press alone closes an open menu,
-              // so the click must not open it again.
+              // Opens on click, as a press can start a drag. The press closes an open menu; the click must not reopen it.
               onMouseDown={(event) => {
                 event.preventBaseUIHandler();
                 wasOpen.current = menu;
@@ -773,7 +765,7 @@ function Header({ database, schema, column, width, pages, first, numeric, sort }
                           </DropdownMenuRadioItem>
                         ))}
                     </DropdownMenuRadioGroup>
-                    {/* Not one of the radio items: choosing it changes nothing yet, it opens the editor. */}
+                    {/* Not a radio item: choosing it changes nothing yet, it opens the editor. */}
                     <FormulaItem database={database} column={column} onSelect={() => (then.current = () => setEditing("formula"))} />
                     <LinkItem database={database} column={column} pick={(target) => void linkTo(target)} />
                   </DropdownMenuSubContent>
@@ -853,10 +845,7 @@ const schemaTitle = (database: string) => {
   return schema && schema !== "unreadable" ? schema.columns.find((column) => column.type === "title")!.id : null;
 };
 
-/**
- * A column's right edge. Drag it, use the arrow keys, or double-click for the normal width. While it moves, only the
- * sizes of the table and its columns are set, by hand: drawing thousands of rows for each step would not keep up.
- */
+/** While it moves, only sizes are set, by hand: redrawing thousands of rows per step is too slow. */
 function WidthGrip({ database, column, width }: { database: string; column: Side; width: number | null }) {
   const [held, setHeld] = useState(false);
   /** The width on screen, when it is not the one this was drawn with. */
@@ -868,7 +857,7 @@ function WidthGrip({ database, column, width }: { database: string; column: Side
   const wide = (cell: HTMLElement) => Math.round(cell.getBoundingClientRect().width);
   const cell = () => grip.current!.closest("th")!;
 
-  /** Sets the widths as they are now. `room` keeps the table's place while it gets narrower: at the end of its scroll it would slide under the pointer. */
+  /** `room` keeps the table's place as it narrows: at the end of its scroll it would slide under the pointer. */
   const lay = (room = 0) => {
     const schema = schemaOf(livePage(database));
     if (!schema || schema === "unreadable") return;
@@ -877,14 +866,14 @@ function WidthGrip({ database, column, width }: { database: string; column: Side
     table.querySelectorAll("col").forEach((col, i) => (col.style.width = widths[i] == null ? "" : `${widths[i]}px`));
     const { width, minWidth, "--first": first } = tableSize(widths);
     Object.assign(table.style, { width, minWidth });
-    if (!going.current) table.style.setProperty("--first", first); // It moves a first column that is partly scrolled off: not under the pointer.
+    if (!going.current) table.style.setProperty("--first", first); // Not while dragging: it would move a partly scrolled-off first column under the pointer.
     table.style.marginRight = room ? `${room}px` : "";
   };
   const start = (x: number) => {
     const key = keyOf(database);
     if (askedOf(key).moving) return; // One edge at a time.
     const from = wide(cell());
-    // The Name column gives up the room that is left from here on, or it would take what this column gives.
+    // Fixes the Name column's width, or it would take what this column gives.
     const title = schemaTitle(database);
     const name = title && cell().parentElement!.querySelector<HTMLElement>(`[data-col="${CSS.escape(title)}"]`);
     going.current = { key, x, from, to: from, name: name ? { [title]: fitWidth("title", wide(name)) } : {} };
@@ -897,7 +886,7 @@ function WidthGrip({ database, column, width }: { database: string; column: Side
     lay(Math.max(0, now.from - now.to));
     setSeen(now.to);
   };
-  /** After a save that failed nothing is drawn again, so the table would keep the width that was refused. */
+  /** A failed save redraws nothing, so the table would keep the refused width. */
   const settle = () => {
     if (!grip.current || askedOf(keyOf(database)).moving) return;
     lay();
@@ -937,11 +926,11 @@ function WidthGrip({ database, column, width }: { database: string; column: Side
       aria-valuemax={max}
       aria-valuenow={seen ?? width ?? min}
       tabIndex={0}
-      // Or the press starts a drag of the whole header. Cancelling pointerdown does not stop that.
+      // Or the press drags the whole header. Cancelling pointerdown does not stop that.
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
-        if (going.current) end(); // An arrow key is still down: its steps are saved, and the drag begins from there.
+        if (going.current) end(); // An arrow key is still down: save its steps, then drag from there.
         start(event.clientX);
         if (!going.current) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -970,7 +959,6 @@ function WidthGrip({ database, column, width }: { database: string; column: Side
   );
 }
 
-/** Link to database in the Type menu, with the other databases. Refused like Formula, with the reason under it. */
 function LinkItem({ database, column, pick }: { database: string; column: Column; pick: (target: string) => void }) {
   const pages = useStore((state) => state.pages);
   const why = useId();
@@ -1010,7 +998,6 @@ function LinkItem({ database, column, pick }: { database: string; column: Column
   );
 }
 
-/** Add, rename, recolour and reorder (drag, or Alt+Up/Down) a Select column's choices. */
 function Choices({ column, change }: { column: Column; change: (patch: (now: Column) => Partial<Column>) => Promise<unknown> }) {
   const choices = column.choices ?? [];
   const list = useRef<HTMLUListElement>(null);

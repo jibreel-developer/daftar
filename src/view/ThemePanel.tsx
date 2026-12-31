@@ -25,7 +25,7 @@ const MODE = { auto: { icon: "auto", label: "Auto" }, light: { icon: "sun", labe
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const turned = (h: number) => ((h % 1) + 1) % 1;
 
-/** The panel that edits the open project's colours, beside the sidebar. What it changes shows at once, and is saved when it closes. */
+/** Changes show at once, and are saved when it closes. */
 export function ThemePanel() {
   const { look, accent } = useStore((state) => state.theme);
   const sidebarWidth = useStore((state) => state.settings.sidebarWidth);
@@ -33,7 +33,7 @@ export function ThemePanel() {
   const name = useStore((state) => state.projects.find((each) => each.folder === state.folder)?.name);
   const opener = useRef(document.activeElement as HTMLElement | null);
   const anchor = useRef<HTMLDivElement>(null);
-  // With their hue and saturation, which a grey written as a hex colour has lost.
+  // As HSL: a grey written as hex has lost its hue and saturation.
   const [stops, setStops] = useState<Stop[]>(() => look.colours.map(hslOf));
   const [chosen, setChosen] = useState(0);
 
@@ -65,7 +65,7 @@ export function ThemePanel() {
 
   return (
     <Popover open onOpenChange={() => set({ dialog: null })}>
-      {/* Beside the sidebar, or over it as far as a narrow window asks for. */}
+      {/* Beside the sidebar, or over it in a narrow window. */}
       <div ref={anchor} className="fixed top-3" style={{ left: `min(${sidebarWidth}px, calc(100vw - 356px))` }} />
       <PopoverContent
         id="theme"
@@ -113,14 +113,14 @@ export function ThemePanel() {
   );
 }
 
-/** One of several, as a group with one stop of the Tab key: the arrow keys go through it, Space or Enter chooses. */
+/** A radio group with one Tab stop: arrow keys move, Space or Enter chooses. */
 const Choices = ({ label, labelledby, value, choose, ...props }: { className: string; label?: string; labelledby?: string; value: string; choose: (value: string) => void; children: React.ReactNode }) => (
   <ToggleGroup
     role="radiogroup"
     aria-label={label}
     aria-labelledby={labelledby}
     value={[value]}
-    onValueChange={([next]) => next && choose(next)} // Nothing when the chosen one is pressed again: it stays.
+    onValueChange={([next]) => next && choose(next)} // Empty when the chosen one is pressed again: it stays.
     onKeyDown={(event) => {
       const instead = { ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft", PageUp: "Home", PageDown: "End" }[event.key];
       if (instead) pressInstead(event, instead);
@@ -134,16 +134,14 @@ const ChoiceButton = ({ value, label, children }: { value: string; label: string
     value={value}
     aria-label={label}
     title={label}
-    // One of several, not a button that is on or off. The attribute makes the chosen one the stop of the Tab key.
+    // A radio, not a toggle button. The data attribute makes the chosen one the Tab stop.
     render={(props, { pressed }) => <button {...props} role="radio" aria-checked={pressed} aria-pressed={undefined} data-composite-item-active={pressed ? "" : undefined} />}
   >
     {children}
   </Toggle>
 );
 
-/* ---------- the colour field ---------- */
-
-/** Around the centre are the hues, away from it the saturation. */
+/** The angle is the hue, the distance from the centre the saturation. */
 function Field({ stops, chosen, choose, move }: { stops: Stop[]; chosen: number; choose: (at: number) => void; move: (stops: Stop[]) => void }) {
   const field = useRef<HTMLDivElement>(null);
   /** The colours and the pointer's distance from the handle as the drag began. */
@@ -232,12 +230,9 @@ function Swatches({ value, pick }: { value: string; pick: (colour: string) => vo
   );
 }
 
-/* ---------- strength and grain ---------- */
-
 const LENGTH = 236;
 const THUMB = 12; // As wide as in index.css.
 
-/** A slider whose line is a wave that grows with it. */
 function Wave({ value, change }: { value: number; change: (value: number) => void }) {
   const height = 1 + (value / 100) * 9;
   const line = Array.from({ length: LENGTH / 2 + 1 }, (_, at) => `${at ? "L" : "M"}${at * 2} ${(18 + Math.sin((at * 2 * Math.PI) / 13) * height).toFixed(2)}`).join("");
@@ -260,7 +255,6 @@ function Wave({ value, change }: { value: number; change: (value: number) => voi
 
 const DOTS = 24;
 
-/** A dial with a ring of dots, turned by dragging around it or with the arrow keys. */
 function Dial({ value, change }: { value: number; change: (value: number) => void }) {
   const [held, setHeld] = useState(false);
   const turn = (event: PointerEvent<HTMLDivElement>, start: boolean) => {
@@ -268,7 +262,7 @@ function Dial({ value, change }: { value: number; change: (value: number) => voi
     const angle = turned(Math.atan2(event.clientY - box.top - box.height / 2, event.clientX - box.left - box.width / 2) / (2 * Math.PI) + 0.25);
     const next = Math.round(clamp((angle * DOTS) / (DOTS - 1)) * 100);
     if (start || Math.abs(next - value) < 50) return change(next);
-    change(value > 50 ? 100 : 0); // Past the top it stops, instead of jumping to the other end.
+    change(value > 50 ? 100 : 0); // Stops at the top instead of jumping to the other end.
   };
   const step = (event: KeyboardEvent) => {
     const to = { ArrowUp: value + 1, ArrowRight: value + 1, ArrowDown: value - 1, ArrowLeft: value - 1, PageUp: value + 10, PageDown: value - 10, Home: 0, End: 100 }[event.key];

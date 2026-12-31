@@ -21,7 +21,7 @@ export type Host = {
   flushed: (error: string | null) => Promise<void>;
 };
 
-/** Only links a browser or mail app should open. Anything else could start a program. */
+/** Anything but web and mail links could start a program. */
 const webLink = (url: string) => {
   const link = new URL(url);
   if (!["http:", "https:", "mailto:"].includes(link.protocol))
@@ -29,15 +29,15 @@ const webLink = (url: string) => {
   return link.href;
 };
 
-/** "<page title> — Daftar" on one plain line, the title cut to whole letters so the suffix stays; "Daftar" for none. */
+/** The title is cut to whole letters so the suffix stays. */
 export const windowTitle = (title: string) => {
   const cut = plainLine(title, 120);
   return cut ? `${cut} — Daftar` : "Daftar";
 };
 
-/** The folder to make for a new project. Nothing that is there already is ever used, except an empty folder. */
+/** Never uses anything that is already there, except an empty folder. */
 const placeFor = (parent: string, name: string) => {
-  // The real one, so that openNotebook also sees an app bundle behind a link.
+  // The real path, so that openNotebook also sees an app bundle behind a link.
   const place = join(realpathSync.native(parent), folderNameOf(name));
   const there = lstatSync(place, { throwIfNoEntry: false });
   if (there && !(there.isDirectory() && readdirSync(place).length === 0))
@@ -57,7 +57,7 @@ export const handlers = (host: Host) =>
       const remember = (next: Stored) =>
         Effect.try({
           try: () => {
-            settings = next; // Also when writing fails: it still holds until the app quits.
+            settings = next; // Also when writing fails: it holds until the app quits.
             const aside = damaged && existsSync(host.settingsFile) ? setAside(host.settingsFile) : null;
             try {
               writeSettings(host.settingsFile, next);
@@ -79,10 +79,7 @@ export const handlers = (host: Host) =>
       const rememberProject = (project: Stored["projects"][number]) =>
         Effect.suspend(() => remember({ ...settings, projects: settings.projects.map((each) => (each.folder === project.folder ? project : each)) }));
 
-      /**
-       * Before projects there was one theme for the whole app. It goes to the project that was open then, unless that
-       * has its own. When it cannot be written it stays in the settings and is tried again the next time.
-       */
+      /** Gives the old app-wide theme to its project, unless that has its own. Tried again later if it fails. */
       const handOver = (folder: string) =>
         Effect.gen(function* () {
           const { old, ...project } = yield* inList(folder);
@@ -93,7 +90,7 @@ export const handlers = (host: Host) =>
 
       const last = settings.folder;
       if (last !== null) {
-        // Check the file, not just the folder, so a lost notebook is not replaced by an empty one.
+        // The file, not just the folder, so a lost notebook is not replaced by an empty one.
         if (!existsSync(databaseIn(last)))
           notice = `Last notebook not found: ${last}. If you moved it, choose its new folder.`;
         else {
@@ -104,12 +101,12 @@ export const handlers = (host: Host) =>
         }
       }
 
-      /** All at the same time, so one lost disk holds the list up only once. */
+      /** All at once, so one lost disk holds the list up only once. */
       const listProjects = Effect.promise(() =>
         Promise.all(settings.projects.map(async ({ folder, old }) => ({ folder, ...(await readProject(folder, old)) }))),
       );
 
-      /** The colours the page has of a project whose file could not be read. Only what is changed in them may be saved. */
+      /** Colours shown for projects whose file could not be read. Only changes to them may be saved. */
       const guessed = new Map<string, Theme>();
 
       const workspace = (notebook: Notebook | null) =>
@@ -133,10 +130,7 @@ export const handlers = (host: Host) =>
           } satisfies Workspace;
         });
 
-      /**
-       * Opens a project and puts it in the list. When that fails, the one that was open stays open. With a `name` it is
-       * a new one, which takes nothing over from a lost project that had the same folder.
-       */
+      /** On failure the open project stays open. A `name` means new: nothing carries over from a lost one there. */
       const openProject = (folder: string, { make = true, name }: { make?: boolean; name?: string } = {}) =>
         Effect.gen(function* () {
           yield* ScopedRef.set(current, openNotebook(folder, make));
@@ -154,10 +148,10 @@ export const handlers = (host: Host) =>
       const agreed = (unsaved: string | null) =>
         Effect.tryPromise(async () => unsaved === null || (await host.confirmDiscard(unsaved))).pipe(orEngineError("Cannot ask about your changes"));
 
-      /** The place last picked for a new project. Only there may the page ask for a folder, or beside the open project. */
+      /** Last picked place. The page may only ask for a new project here, or beside the open one. */
       let picked: string | null = null;
 
-      /** SQLite on macOS gives up on a file for good once it was moved, even if it is put back. */
+      /** SQLite on macOS gives up on a moved file for good, even if it is put back. */
       const orReopened = <A, E>(notebook: Notebook, use: (notebook: Notebook) => Effect.Effect<A, E>) =>
         use(notebook).pipe(
           Effect.catch((error) =>
@@ -167,7 +161,7 @@ export const handlers = (host: Host) =>
                   let reopened: Notebook;
                   yield* ScopedRef.set(
                     current,
-                    // Asked when its turn comes: a late error must not undo a switch to another project.
+                    // Checked when its turn comes: a late error must not undo a switch to another project.
                     Effect.suspend((): Effect.Effect<Notebook, E | EngineError, Scope.Scope> =>
                       ScopedRef.getUnsafe(current)?.folder === notebook.folder ? openNotebook(notebook.folder, false) : Effect.fail(error),
                     ).pipe(Effect.tap((made) => Effect.sync(() => void (reopened = made)))),
@@ -224,9 +218,9 @@ export const handlers = (host: Host) =>
               if (inside === null) throw new Error("choose where to put it.");
               return placeFor(inside, shown);
             }).pipe(orEngineError("Cannot create the project"));
-            yield* place; // Before the question, as that could be for nothing.
+            yield* place; // Before the question, which could be for nothing.
             if (!(yield* agreed(unsaved))) return null;
-            return yield* openProject(yield* place, { name: shown }); // Looked at again: the question may have been open for long.
+            return yield* openProject(yield* place, { name: shown }); // Checked again: the question may have been open for long.
           }),
         pickProjectParent: () =>
           Effect.gen(function* () {
@@ -254,7 +248,7 @@ export const handlers = (host: Host) =>
             yield* inList(folder);
             if ((yield* ScopedRef.get(current))?.folder === folder)
               return yield* Effect.fail(new Error("it is open. Open another project first."));
-            yield* handOver(folder); // If it can: the list was the only place that had it.
+            yield* handOver(folder); // If it can: only the list has the old theme.
             yield* remember({
               ...settings,
               folder: settings.folder === folder ? null : settings.folder,
@@ -270,7 +264,7 @@ export const handlers = (host: Host) =>
               changeProject(folder, (saved) => ({ ...saved, ...(shown ? changedTheme(readTheme({ ...old, ...saved }), shown, theme) : theme) })),
             );
             if (shown) guessed.set(folder, theme);
-            // These colours are newer than the ones still waiting for the file, which has them now, whatever happens to the list.
+            // Newer than the old theme still waiting for the file, so that one is dropped.
             if (old) yield* Effect.ignore(rememberProject(project));
           }).pipe(orEngineError("Cannot save the theme")),
         saveLastPage: ({ folder, id }) =>
@@ -279,7 +273,7 @@ export const handlers = (host: Host) =>
             orEngineError("Cannot remember this page"),
           ),
         saveSettings: (next) =>
-          // Not over the old ones: a setting that is left out goes away.
+          // Not spread over the old ones: a setting that is left out goes away.
           Effect.suspend(() => remember({ folder: settings.folder, projects: settings.projects, ...next })).pipe(orEngineError("Cannot remember this setting")),
 
         openPage: ({ folder, id }) => inNotebook("Cannot open the page", folder, (notes) => notes.open(id)),

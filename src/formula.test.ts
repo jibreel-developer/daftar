@@ -5,7 +5,6 @@ import { columnsOf, linkedRows } from "./links.ts";
 import { convert, fits, readSchema, wordsOf, writeProps, writeSchema } from "./pages.ts";
 import { propsText } from "./text.ts";
 
-// ── A page list built by hand ────────────────────────────────────────────────
 const TODAY = "2026-12-23";
 let tick = 0;
 const page = (id: string, parent: string | null, more: Partial<Page>): Page => ({
@@ -34,7 +33,7 @@ const text = (id: string, name = id): Column => ({ id, name, type: "text" });
 const formula = (id: string, stored: string, format?: "plain" | "rupees", name = id): Column => ({ id, name, type: "formula", formula: stored, ...(format && { format }) });
 const link = (id: string, target: string, back: string | null, name = id): Column => ({ id, name, type: "relation", target, back });
 
-/** A result as one comparable value: its text, a day, true/false, null when empty, "!…" for an error. */
+/** A comparable value: its text, a day, true/false, null when empty, "!…" for an error. */
 const shown = (result: Result) => {
   switch (result.kind) {
     case "empty":
@@ -66,13 +65,12 @@ const COLUMNS: Column[] = [
   { id: "s", name: "s", type: "select", choices: [{ id: "s1", label: "Doing", colour: "blue" }] },
   { id: "m", name: "m", type: "multi", choices: [{ id: "m1", label: "Red", colour: "red" }] },
 ];
-/** One formula over one row of a database with a column of every kind. */
+/** One formula over one row, in a database with a column of every kind. */
 const one = (stored: string, values: Record<string, unknown> = {}, format?: "plain" | "rupees") => {
   const pages = [database("d", "Things", [...COLUMNS, formula("f", stored, format)]), row("x", "d", values)];
   return see(pages, "x", "f");
 };
 
-// ── Money first ──────────────────────────────────────────────────────────────
 test("a cleared bill says Paid: 1180.10 − 1180 − 0.10 is exactly 0", () => {
   const pages = [
     database("d", "Bills", [number("amount", "rupees"), number("paid", "rupees"), number("off", "rupees"), formula("balance", "{amount} - {paid} - {off}"), formula("status", 'if({balance} = 0, "Paid", "Due")')]),
@@ -99,7 +97,7 @@ test("each cell is rounded as it is shown: Rupees to 2 decimals, halves away fro
   expect(one("{r}", { r: -1.005 })).toBe("−₹1.01");
   expect(one("{r}", { r: 1.004 })).toBe("₹1");
   expect(one("{a}", { a: 1.005 })).toBe("1.005"); // Plain keeps ten.
-  expect(one("{a}", { a: 1.005 }, "rupees")).toBe("₹1.01"); // The column's own format decides, when it has one.
+  expect(one("{a}", { a: 1.005 }, "rupees")).toBe("₹1.01"); // The column's own format wins.
   expect(one("{r}", { r: 1.005 }, "plain")).toBe("1.005");
   const result = at([database("d", "", [number("r", "rupees"), formula("f", "{r} * 3")]), row("x", "d", { r: 0.335 })], "x", "f");
   expect(result).toMatchObject({ kind: "number", text: "₹1.01", number: 1.01, exact: { n: 101n, d: 100n } }); // 1.005 → 1.01
@@ -160,7 +158,7 @@ test("numbers as text: negatives in rupees read −₹50, a rupee Number shows e
   expect(numberText(999, { format: "rupees" })).toBe("₹999");
   expect(numberText(-0.5, { format: "rupees" })).toBe("−₹0.5");
   expect(numberText(0, { format: "rupees" })).toBe("₹0");
-  expect(numberText(1234567.125, {})).toBe("1234567.125"); // Plain: no grouping, ten decimals at most, as before.
+  expect(numberText(1234567.125, {})).toBe("1234567.125"); // Plain: no grouping, at most ten decimals.
   expect(numberText(-12.5, { format: "plain" })).toBe("-12.5");
   expect(numberText(0.12345678905, {})).toBe("0.1234567891");
   expect(numberText(1e21, {})).toBe("1000000000000000000000");
@@ -181,7 +179,6 @@ test("the footer sum has no floating-point noise", () => {
   expect(numberText(total([exactOf(0.5), 0.25]), {})).toBe("0.75");
 });
 
-// ── Empty values ─────────────────────────────────────────────────────────────
 test("rule 1: in + − and number comparisons an empty is 0 beside a column with a value, else the step is empty", () => {
   expect(one("{a} - {b}", { a: 1180 })).toBe("1180");
   expect(one("{b} < {a}", { a: 1180 })).toBe(true);
@@ -194,7 +191,7 @@ test("rule 1: in + − and number comparisons an empty is 0 beside a column with
   expect(one('if({a} - {b} = 0, "Paid", "Due")')).toBeNull(); // A blank row does not say Paid.
   expect(one("{a} + {b} + 5")).toBeNull();
   expect(one("{a} + {b} - {c}", { c: 3 })).toBe("-3");
-  // A run of + and − is one step, so the order of its parts never changes the answer.
+  // A run of + and − is one step, so order never changes the answer.
   expect(one("{a} + 5 + {c}", { c: 3 })).toBe("8");
   expect(one("{a} + 50 - {b}", { b: 100 })).toBe("-50");
   expect(one("{a} - {b} + 50", { b: 100 })).toBe("-50");
@@ -202,8 +199,8 @@ test("rule 1: in + − and number comparisons an empty is 0 beside a column with
   expect(one("5 + {a} + {b}", { b: 2 })).toBe("7");
   expect(one("5 + {a} + {b}")).toBeNull();
   expect(one("5 + ({a} + {b})", { b: 2 })).toBe("7");
-  expect(one("({a} + 5) + {c}", { c: 3 })).toBe("3"); // Brackets start their own step, and that one stayed empty.
-  expect(one("{a} + 5 > {c}", { c: 3 })).toBe(false); // Comparisons stay per pair: the left run is empty, so 0 beside the column on the right.
+  expect(one("({a} + 5) + {c}", { c: 3 })).toBe("3"); // Brackets are their own step, here an empty one.
+  expect(one("{a} + 5 > {c}", { c: 3 })).toBe(false); // Comparisons stay per pair: the empty left run is 0 beside the column on the right.
   expect(one("{a} + 5 > 3")).toBeNull();
   expect(one("{a} + 5 > {c}", { a: 0, c: 3 })).toBe(true);
   expect(one("{b} * (1 / {c}) + {a}", { c: 0 })).toBe("!Divided by zero"); // Every part is worked out, so an error wins.
@@ -326,7 +323,6 @@ test("round takes a typed whole number of places from 0 to 10", () => {
   expect(one("round({a}, 99999999999999999999999999)", { a: 1 })).toBe(refused);
 });
 
-// ── Whole-column errors ──────────────────────────────────────────────────────
 test("the whole column is checked before any row: one result type, types that fit", () => {
   const pages = [database("d", "", [number("qty", undefined, "Qty"), text("rate", "Rate"), text("", ""), formula("f", "{qty} * {rate}"), formula("g", "{qty} + {}")]), row("x", "d")];
   expect(see(pages, "x", "f")).toBe("!Rate is Text, a Number is needed");
@@ -386,7 +382,7 @@ test("50 levels deep at most, and long or deep text never overflows the stack", 
   expect(one(`"${"x".repeat(1990)}" & 1`)).toBe(`${"x".repeat(1990)}1`);
   expect(parse("(".repeat(1900))).toEqual({ error: "More than 50 levels deep", refs: [] });
   expect("tree" in parse("1 + 2")).toBe(true);
-  expect(parse("1 + 2")).toBe(parse("1 + 2")); // Kept by its text.
+  expect(parse("1 + 2")).toBe(parse("1 + 2")); // Cached by its text.
 });
 
 test("formulas chained through many columns stop at 50 with an error, not a crash", () => {
@@ -411,7 +407,7 @@ test("circular formulas are named, in one database and across two", () => {
   expect(see(self, "x", "t")).toBe("!Total uses itself");
   const three = [database("d", "", [formula("a", "{b}", undefined, "A"), formula("b", "{c}", undefined, "B"), formula("c", "{a}", undefined, "C")]), row("x", "d")];
   expect(see(three, "x", "b")).toBe("!A, B and C use each other");
-  // Also found in a formula that cannot be read, since its columns are taken from the tokens.
+  // Also found in an unreadable formula, since its columns come from the tokens.
   const broken = [database("d", "", [formula("a", "{b} +", undefined, "A"), formula("b", "{a}", undefined, "B")]), row("x", "d")];
   expect(see(broken, "x", "b")).toBe("!A and B use each other");
 
@@ -425,7 +421,6 @@ test("circular formulas are named, in one database and across two", () => {
   expect(see(across, "j1", "amount")).toBe("!Discount and Amount use each other");
 });
 
-// ── Links ────────────────────────────────────────────────────────────────────
 const shop = (jobs: Page[] = [], more: Page[] = []) => [
   database("i", "Items", [number("rate", "rupees", "Rate"), text("unit", "Unit")]),
   database("c", "Customers", [formula("total", "sum({customer}.{amount})", undefined, "Total"), formula("jobs", "count({customer})"), formula("twice", "{total} * 2")]),
@@ -454,9 +449,9 @@ test("the other side of a link is worked out: last column, named by `back`, hidd
   expect(columnsOf(pages, "i").at(-1)).toMatchObject({ id: "item", name: "Jobs", target: "j", hidden: true });
   expect(columnsOf(pages, "j").map((column) => column.id)).toEqual(["j.name", "customer", "item", "qty", "amount", "unit", "rates", "items"]);
   expect(columnsOf(pages, "nowhere")).toEqual([]);
-  expect(columnsOf(pages, "c")).toBe(customers); // Kept per page list.
+  expect(columnsOf(pages, "c")).toBe(customers); // Cached per page list.
 
-  // The other side is there only while its main database is alive and can be read.
+  // The other side exists only while its main database is alive and readable.
   const trashed = pages.map((each) => (each.id === "j" ? { ...each, deletedAt: 1 } : each));
   expect(columnsOf(trashed, "c").map((column) => column.id)).not.toContain("customer");
   const unreadable = pages.map((each) => (each.id === "j" ? { ...each, schema: "{" } : each));
@@ -481,7 +476,7 @@ test("linked rows from either side: doubles count once, gone ids and pages that 
   expect([ids(main.alive), ids(main.trashed)]).toEqual([["ravi"], []]);
   expect(ids(linkedRows(pages, find("j1"), side("j", "item")).alive)).toEqual(["tea", "rice"]);
   expect(linkedRows(pages, find("j2"), side("j", "item"))).toEqual({ alive: [], trashed: [] }); // Not a list: reads as none.
-  // From the other side a job in the trash simply drops out.
+  // From the other side a trashed job simply drops out.
   const back = linkedRows(pages, find("ravi"), side("c", "customer"));
   expect([ids(back.alive), ids(back.trashed)]).toEqual([["j1", "j2"], []]);
   expect(ids(linkedRows(pages, find("asha"), side("c", "customer")).alive)).toEqual(["j2"]);
@@ -490,7 +485,7 @@ test("linked rows from either side: doubles count once, gone ids and pages that 
   const withTrash = [...pages, row("j4", "j", { item: ["tea", "old"] })];
   const seen = linkedRows(withTrash, withTrash.at(-1)!, side("j", "item"));
   expect([ids(seen.alive), ids(seen.trashed)]).toEqual([["tea"], ["old"]]);
-  // With the whole Items database in the trash its links are hidden.
+  // With the whole Items database trashed, its links are hidden.
   const hidden = withTrash.map((each) => (each.id === "i" ? { ...each, deletedAt: 9 } : each));
   expect(linkedRows(hidden, hidden.at(-1)!, side("j", "item"))).toEqual({ alive: [], trashed: [] });
 });
@@ -521,7 +516,7 @@ test("one linked row with a dot: none is empty, two is an error, one in the tras
   expect(see(trashed, "one", "amount")).toBe("!Linked row is in the trash");
   expect(see(trashed, "two", "amount")).toBe("!Linked row is in the trash");
   expect(see(trashed, "two", "rates")).toBe("!Linked row is in the trash");
-  expect(see(trashed, "two", "items")).toBe("1"); // count only counts the rows that are there.
+  expect(see(trashed, "two", "items")).toBe("1"); // count only counts living rows.
   expect(see(trashed, "one", "unit")).toBe("!Linked row is in the trash");
 });
 
@@ -542,13 +537,13 @@ test("rule 6: sum with no linked rows is 0, empty rows are left out and counted,
   const more = shop([...jobs, row("j5", "j", { customer: ["ravi"] })]);
   expect(at(more, "ravi", "total")).toMatchObject({ text: "₹195", note: "2 of 5 linked rows are empty" });
 
-  // The same total used twice is one total; the count rides along through text and yes/no too.
+  // The same total used twice is one total; the count also carries through text and yes/no.
   const twice = (stored: string) => {
     const list = shop(jobs).map((each) => (each.id === "c" ? database("c", "Customers", [formula("f", stored)]) : each));
     return at(list, "ravi", "f");
   };
   expect(twice("sum({customer}.{amount}) + sum({customer}.{amount})")).toMatchObject({ text: "₹390", note: "1 of 4 linked rows is empty" });
-  expect(twice("sum({customer}.{amount}) + sum({customer}.{qty})")).toMatchObject({ text: "₹206.5", note: "1 of 4 linked rows is empty" }); // Two totals over the same linked rows: one row is empty, not two.
+  expect(twice("sum({customer}.{amount}) + sum({customer}.{qty})")).toMatchObject({ text: "₹206.5", note: "1 of 4 linked rows is empty" }); // Two totals over the same rows: one row is empty, not two.
   expect(twice('if(sum({customer}.{amount}) > 100, "Big", "Small")')).toMatchObject({ kind: "text", text: "Big", note: "1 of 4 linked rows is empty" });
   expect(twice("sum({customer}.{amount}) > 100")).toMatchObject({ kind: "bool", yes: true, note: "1 of 4 linked rows is empty" });
   expect(twice('if({c.name} = "x", sum({customer}.{amount}), 5)')).toMatchObject({ text: "₹5", note: null }); // The branch not taken does not count.
@@ -560,22 +555,22 @@ test("what happens when rows and databases go to the trash or are deleted", () =
   const change = (id: string, more: Partial<Page>) => pages.map((each) => (each.id === id ? { ...each, ...more } : each));
   expect(see(pages, "ravi", "total")).toBe("₹81");
 
-  // A job in the trash drops out of its customer's total and count.
+  // A trashed job drops out of its customer's total and count.
   const jobTrashed = change("j2", { deletedAt: 4 });
   expect([see(jobTrashed, "ravi", "total"), see(jobTrashed, "ravi", "jobs")]).toEqual(["₹21", "1"]);
-  // An item in the trash: its job is an error, and so is the customer's total. Loud beats low.
+  // A trashed item is an error in its job and the customer's total, not a total that is too low.
   const itemTrashed = change("rice", { deletedAt: 4 });
   expect(see(itemTrashed, "j2", "amount")).toBe("!Linked row is in the trash");
   expect(see(itemTrashed, "ravi", "total")).toBe("!Linked row is in the trash");
   expect(see(itemTrashed, "ravi", "twice")).toBe("!Linked row is in the trash");
-  // An item deleted forever: the pulled value is empty, and counted as empty in the total.
+  // Item deleted forever: the pulled value is empty, and counted as empty.
   const itemGone = pages.filter((each) => each.id !== "rice");
   expect(see(itemGone, "j2", "amount")).toBeNull();
   expect(at(itemGone, "ravi", "total")).toMatchObject({ text: "₹21", note: "1 of 2 linked rows is empty" });
-  // A row a restore moved to the top level is no longer a row, so links to it are ignored.
+  // A row restored to the top level is no longer a row, so links to it are ignored.
   expect(see(change("rice", { parent: null }), "j2", "amount")).toBeNull();
 
-  // The whole Items database in the trash, deleted, or unreadable: every cell of the column says so.
+  // Items trashed, deleted or unreadable: every cell of the column says so.
   expect(see(change("i", { deletedAt: 4 }), "j1", "amount")).toBe("!The linked database is in the trash");
   expect(see(change("i", { deletedAt: 4 }), "ravi", "total")).toBe("!The linked database is in the trash"); // Passed on.
   expect(see(pages.filter((each) => each.id !== "i"), "j1", "amount")).toBe("!The linked database was deleted");
@@ -602,14 +597,13 @@ test("links are used with a dot, sum or count, and one step at most", () => {
   expect(f("{item}.{j.name}")).toBe("!A column was deleted"); // The column is looked up in the linked database …
   expect(f("{item}.{i.name} & \"!\"")).toBe("tea!"); // … where the Name column is the linked row's title.
   expect(f("empty({item}.{rate})")).toBe(false);
-  // A hidden other side still works, from Items back to Jobs.
+  // A hidden other side still works.
   const items = shop([row("j1", "j", { item: ["tea"], qty: 2 }), row("j2", "j", { item: ["tea"], qty: 3 })]).map((each) =>
     each.id === "i" ? database("i", "Items", [number("rate", "rupees", "Rate"), text("unit", "Unit"), formula("sold", "sum({item}.{qty})")]) : each,
   );
   expect(see(items, "tea", "sold")).toBe("5");
 });
 
-// ── Names ────────────────────────────────────────────────────────────────────
 test("stored by id, shown by name, and back again, with odd names", () => {
   const pages = [
     database("i", "Items", [number("rate", "rupees", "Rate"), number("p1", undefined, "Price"), number("p2", undefined, "Price")]),
@@ -662,14 +656,14 @@ test("a name shared with a hidden other side is refused, and says which one is h
   const pages = [items, jobs(link("item", "i", null, "Item"))];
   expect(fromNames(pages, "i", "[Jobs]")).toEqual({ error: one });
   expect(fromNames(pages, "i", "count([Jobs])")).toEqual({ error: one });
-  // Across a link the hidden one is a column of the linked database.
+  // Across a link, the hidden one is a column of the linked database.
   expect(fromNames([...pages, database("o", "Orders", [link("what", "i", null, "What")])], "o", "[What].[Jobs]")).toEqual({ error: one });
-  // Two links from one database: one shown, then both hidden, then both shown.
+  // Two links from one database: one shown, both hidden, both shown.
   const two = (first: string | null, second: string | null) => fromNames([database("i", "Items", []), jobs(link("item", "i", first, "Item"), link("spare", "i", second, "Spare"))], "i", "count([Jobs])");
   expect(two(null, "Jobs")).toEqual({ error: one });
   expect(two(null, null)).toEqual({ error: `Two columns are called Jobs. They are hidden. To see one, choose ${where}` });
   expect(two("Jobs", "Jobs")).toEqual({ error: "Two columns are called Jobs. Rename one." });
-  // Two that can be seen: the hidden third is not what stands in the way.
+  // The two visible ones clash, not the hidden third.
   const three = [database("i", "Items", [text("a", "Jobs"), text("b", "Jobs")]), jobs(link("item", "i", null, "Item"))];
   expect(fromNames(three, "i", "[Jobs]")).toEqual({ error: "Two columns are called Jobs. Rename one." });
 });
@@ -685,9 +679,9 @@ test("curly quotes around a text work like straight ones, and are kept as typed"
   expect(refsOf("“{q}” & {w}")).toEqual([{ link: null, column: "w" }]);
 
   expect(one("“a”")).toBe("a");
-  expect(one("“a“ & “b\" & ”c”")).toBe("abc"); // Any of the three ends it: what comes out depends on where the caret was.
+  expect(one("“a“ & “b\" & ”c”")).toBe("abc"); // Any of the three ends it: which one gets typed depends on the caret.
   expect(one("empty(“”)")).toBe(true);
-  expect(one("“say ””hi”””")).toBe("say ”hi”"); // Written twice it is the mark itself, as with straight ones.
+  expect(one("“say ””hi”””")).toBe("say ”hi”"); // Doubled, it is the mark itself, as with straight ones.
   expect(one('"a “b” c"')).toBe("a “b” c");
   expect(one('"“"')).toBe("“");
   expect(fromNames(pages, "j", "“open")).toEqual({ error: "A “ is not closed" });
@@ -706,7 +700,6 @@ test("the columns a stored formula uses are read from its tokens, also when it c
 
 });
 
-// ── Storage ──────────────────────────────────────────────────────────────────
 test("the two new column types are read, and no formula text makes a database unreadable", () => {
   const read = (columns: unknown[]) => readSchema(JSON.stringify({ v: 1, columns: [{ id: "n", name: "Name", type: "title" }, ...columns], tabs: { table: tab, board: tab, calendar: tab } }));
   const stage2 = [{ id: "a", name: "Amount", type: "number", format: "rupees" }, { id: "s", name: "S", type: "select", choices: [{ id: "1", label: "x", colour: "grey" }] }];
@@ -737,17 +730,16 @@ test("the two new column types are read, and no formula text makes a database un
   expect(convert("1", worked, text("t"))).toBeUndefined();
 });
 
-// ── Speed ────────────────────────────────────────────────────────────────────
 test("results are kept per page list and day", () => {
   const pages = [database("d", "", [number("a"), formula("f", "{a} * 2"), formula("t", "today()")]), row("x", "d", { a: 2 })];
   expect(at(pages, "x", "f")).toBe(at(pages, "x", "f"));
   expect(shown(at(pages, "x", "t"))).toBe(TODAY);
-  expect(shown(at(pages, "x", "t", "2026-12-24"))).toBe("2026-12-24"); // A new day works it out again.
+  expect(shown(at(pages, "x", "t", "2026-12-24"))).toBe("2026-12-24"); // A new day recomputes.
   expect(at([...pages], "x", "f")).not.toBe(at(pages, "x", "f"));
-  // An unsaved formula is checked by handing in a list with the schema swapped.
+  // An unsaved formula is checked with a swapped schema.
   const draft = pages.map((each) => (each.id === "d" ? database("d", "", [number("a"), formula("f", "{a} * 3")]) : each));
   expect([see(draft, "x", "f"), see(pages, "x", "f")]).toEqual(["6", "4"]);
-  // Asking for something that is not a formula, or not a row, is an error and not a crash.
+  // Asking for a non-formula or a non-row is an error, not a crash.
   expect(see(pages, "x", "a")).toBe("!Not a formula");
   expect(see(pages, "d", "f")).toBe("!Not a formula");
 });
@@ -779,10 +771,9 @@ test("2,000 jobs, 200 customers and 5 formulas, 2 of them across links, are quic
   expect(see(pages, "j1999", "total")).toBe("₹11.84");
   expect(see(pages, "j1999", "status")).toBe("Small");
   expect(see(pages, "c7", "total")).toBe("₹118.4");
-  expect(took).toBeLessThan(1500); // Generous: a few milliseconds on this Mac.
+  expect(took).toBeLessThan(1500); // Generous: normally a few milliseconds.
 });
 
-// ── After review ─────────────────────────────────────────────────────────────
 test("empty linked rows are counted as rows: two totals over the same link do not count one row twice", () => {
   const pages = [
     database("c", "Customers", [
@@ -801,7 +792,7 @@ test("empty linked rows are counted as rows: two totals over the same link do no
   ];
   expect(at(pages, "ravi", "both")).toMatchObject({ text: "177", note: "1 of 3 linked rows is empty" });
   expect(at(pages, "ravi", "mixed")).toMatchObject({ text: "151", note: "2 of 3 linked rows are empty" }); // j3 has neither, j2 no Paid.
-  // Through another formula it is still the same rows; asking twice changes nothing in what was kept.
+  // Still the same rows through another formula; asking twice does not change the cache.
   expect(at(pages, "ravi", "via")).toMatchObject({ text: "151", note: "2 of 3 linked rows are empty" });
   expect(at(pages, "ravi", "one")).toMatchObject({ text: "150", note: "1 of 3 linked rows is empty" });
   expect(at(pages, "ravi", "one").skipped!.get("ravi\ncustomer")!.empty.size).toBe(1);
@@ -813,7 +804,7 @@ test("empty linked rows are counted as rows: two totals over the same link do no
 test("a cell cannot be made to work for long: numbers past about 4,000 bits are Too large", () => {
   const values = { a: 1.2345678901234567e308, b: 9.87654321987654e-300, c: 5e-324 };
   const started = performance.now();
-  // 1,000 parts each: products and quotients of the largest and smallest numbers a cell can hold.
+  // 1,000 parts each, of the largest and smallest numbers a cell can hold.
   expect(one(Array.from({ length: 249 }, () => "{a}/{b}").join("*"), values)).toBe("!Too large");
   expect(one(Array.from({ length: 249 }, () => "{b}/{a}").join("*"), values)).toBe("!Too large");
   expect(one(Array.from({ length: 250 }, () => "{a}*{b}").join("+"), values)).not.toBeNull();
@@ -822,7 +813,7 @@ test("a cell cannot be made to work for long: numbers past about 4,000 bits are 
   expect(one(`1${"0".repeat(1990)}`)).toBe("!Too large"); // A typed number that big is an ordinary error.
   expect(one(`0.${"0".repeat(1990)}1 * 2`)).toBe("!Too large");
   expect(one("{a} / {a}", values)).toBe("1"); // The largest stored number is still fine to work with.
-  // Stored numbers of any size still read; only working on with them is held to the ceiling, and the end to 10,00,000 crore.
+  // Any stored number reads. Working with it has a ceiling, and the result one of 10,00,000 crore.
   expect(one("{a} + 0", values)).toBe("!Too large");
   expect(one("{a} > 5", values)).toBe(true);
   expect(one("{a} - {a}", values)).toBe("0");
@@ -832,7 +823,7 @@ test("a cell cannot be made to work for long: numbers past about 4,000 bits are 
   expect(one("{a} * {a}", values)).toBe("!Too large");
   expect(one("{c} * 2", values)).toBe("!Too large"); // 324 decimals are past it too.
   expect(performance.now() - started).toBeLessThan(500);
-  // What the view calls outside any catch never throws, also for the largest beside the smallest.
+  // What the view calls outside any catch must never throw, even for largest beside smallest.
   expect(numberText(total([1e308, 5e-324, -1e308]), {})).toBe("0");
   expect(numberText(total([1e308, 5e-324]), {})).toBe(`1${"0".repeat(308)}`);
   expect(numberText(total(Array.from({ length: 2000 }, (_, i) => (i % 2 ? 1.7976931348623157e308 : 5e-324 * (i + 1)))), { format: "rupees" }).startsWith("₹")).toBe(true);
@@ -842,7 +833,7 @@ test("a cell cannot be made to work for long: numbers past about 4,000 bits are 
 });
 
 test("text order does not depend on the machine, and <= is never yes where neither < nor = is", () => {
-  // The collator calls these two equal, as the second only adds a character without width.
+  // The collator calls these equal: the second only adds a zero-width character.
   const pair = { t: "a", u: "a\u200b" };
   expect(new Intl.Collator("en").compare(pair.t, pair.u)).toBe(0);
   for (const values of [pair, { t: pair.u, u: pair.t }, { t: "a", u: "a" }, { t: "a", u: "b" }, { t: "\u{1f600}", u: "\uff5e" }]) {
@@ -874,7 +865,7 @@ test("the count of linked rows travels too: one empty job under three customers 
   expect(at(pages, "c0", "total")).toMatchObject({ text: "40", note: null });
   expect(at(pages, "north", "total")).toMatchObject({ text: "110", note: "1 of 12 linked rows is empty" });
   expect(at(pages, "north", "twice")).toMatchObject({ text: "220", note: "1 of 12 linked rows is empty" });
-  // The rows counted are those of the link that has the empty one: here the three customers themselves.
+  // Counts the rows of the link that has the empty one: here the customers themselves.
   expect(at(pages, "north", "plain")).toMatchObject({ text: "2", note: "1 of 3 linked rows is empty" });
   expect(at(pages, "south", "total")).toMatchObject({ text: "0", note: null, skipped: null }); // No linked rows, nothing to tell.
 });
@@ -903,7 +894,7 @@ test("a value pulled from above many totals shares their list, and adding to it 
   ];
   const above = at(pages, "north", "total");
   expect(above).toMatchObject({ text: "200", note: "1 of 3 linked rows is empty" });
-  // The links read above: three totals. Every job takes that list as it is, since a copy in each of 2,000 rows is slow.
+  // Every job shares this list as it is: a copy in each of 2,000 rows is slow.
   expect(at(pages, "j1", "share")).toMatchObject({ text: "25", note: "1 of 3 linked rows is empty" });
   expect(at(pages, "j1", "share").skipped).toBe(above.skipped);
   expect(at(pages, "j1", "both").skipped).toBe(above.skipped);

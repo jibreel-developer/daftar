@@ -8,7 +8,7 @@ import { PLAIN } from "./theme.ts";
 type StoredProject = {
   folder: string;
   lastPage: string | null;
-  /** The colours of the whole app, from before projects had their own. Here until they are in this project's daftar.json. */
+  /** The app-wide colours from before projects had their own, until they are in daftar.json. */
   old?: Theme;
 };
 /** `folder` is the open project's. It is always in the list. */
@@ -16,20 +16,16 @@ export type Stored = Settings & { folder: string | null; projects: readonly Stor
 
 const isPath = (value: unknown): value is string => typeof value === "string" && value !== "";
 const pageIn = (saved: Record<string, unknown>) => (typeof saved.lastPage === "string" ? saved.lastPage : null);
-/** Nothing for the grey that every project starts with. */
+/** Empty for the grey that every project starts with. */
 const oldTheme = (saved: Record<string, unknown>) => {
   const old = readTheme(saved);
   return JSON.stringify(old) === JSON.stringify({ look: PLAIN, accent: "graphite" }) ? {} : { old };
 };
 
-/** A stored width within its limits, or undefined when it is no number. */
 const widthIn = (value: unknown, { min, max }: { min: number; max: number }) =>
   typeof value === "number" && Number.isFinite(value) ? Math.round(Math.min(max, Math.max(min, value))) : undefined;
 
-/**
- * Each value falls back on its own, so an old file keeps whatever is still readable. `damaged`: there is a file, but
- * nothing in it can be read. It must be set aside before the first write, or the list of projects in it is lost.
- */
+/** Each value falls back alone. Set a `damaged` file aside before writing, or its projects are lost. */
 export const readSettings = (file: string): { settings: Stored; damaged: boolean } => {
   let saved: Record<string, unknown> = {};
   let damaged = false;
@@ -46,7 +42,7 @@ export const readSettings = (file: string): { settings: Stored; damaged: boolean
     if (isPath(each.folder) && !projects.has(each.folder))
       projects.set(each.folder, { folder: each.folder, lastPage: pageIn(each), ...oldTheme(Object(each.old)) });
   const folder = isPath(saved.folder) ? saved.folder : null;
-  // Before projects there was one folder, and its last page and colours stood beside it.
+  // Before projects there was one folder, with its last page and colours beside it.
   if (folder !== null && !projects.has(folder)) projects.set(folder, { folder, lastPage: pageIn(saved), ...oldTheme(saved) });
   const settings: Stored = {
     folder,

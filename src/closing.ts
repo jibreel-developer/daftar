@@ -1,26 +1,23 @@
-/**
- * Closing the app: the UI must save first, so a wish to close is passed on to it and the app only
- * finishes once the UI says how that went. The user is asked when it cannot say.
- */
+/** The UI must save before the app closes. The user is asked when it cannot say how that went. */
 export const makeClosing = (host: {
-  /** Asks whether to quit anyway. `sure` is false when it is not known whether the changes are saved. */
+  /** `sure` is false when it is not known whether the changes are saved. */
   ask: (detail: string, sure: boolean) => Promise<boolean>;
   finish: () => void;
-  /** How long the UI may take to notice the wish. It does so before it saves anything. */
+  /** How long the UI may take to notice, in ms. It does so before it saves anything. */
   answerIn?: number;
-  /** After this long, asking to close again means the user is tired of waiting. */
+  /** After this many ms, asking to close again brings up the question. */
   patience?: number;
 }) => {
   const { ask, finish, answerIn = 5_000, patience = 15_000 } = host;
   let uiReady = false;
   let closing = false;
-  let seen = false; // The UI is busy saving. Stays true until it reports, even if the user stops the closing.
-  let asking: Promise<boolean> | null = null; // Only one question at a time. Whoever asks next shares its answer.
+  let seen = false; // Stays true until the UI reports, even if the user stops the closing.
+  let asking: Promise<boolean> | null = null; // One question at a time; later callers share its answer.
   let since = 0;
   let timeout: Timer | undefined;
   let signal = Promise.withResolvers<void>();
 
-  /** True once the app is finishing. A dialog that fails counts as "keep editing", so closing never gets stuck. */
+  /** True when quitting. A failed dialog means "keep editing", so closing never gets stuck. */
   const askOnce = (detail: string, sure: boolean) =>
     (asking ??= ask(detail, sure)
       .catch(() => false)
@@ -32,11 +29,10 @@ export const makeClosing = (host: {
       }));
 
   return {
-    /** The user wants to close. */
     request: () => {
       if (!uiReady) return finish(); // The editor never loaded, so there is nothing to save.
       if (closing) {
-        // Not by itself after a while: saving may be waiting for a folder dialog that is still open.
+        // Never on its own: saving may be waiting for an open folder dialog.
         if (seen && Date.now() - since >= patience) void askOnce("Daftar is still saving.", false);
         return;
       }
@@ -54,7 +50,7 @@ export const makeClosing = (host: {
       seen = true;
       clearTimeout(timeout);
     },
-    /** The UI has saved, or could not. Returns only if the app stays open. */
+    /** Returns only if the app stays open. */
     flushed: async (error: string | null) => {
       signal = Promise.withResolvers(); // First, or a late call leaves it resolved and the UI loops.
       seen = false;

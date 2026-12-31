@@ -10,8 +10,7 @@ import { keepAtLeast, showDesktop } from "./window.ts";
 
 const mac = process.platform === "darwin";
 
-// Only the Mac gets a menu. Electrobun has none on Linux, and on Windows its Cut, Copy and Paste do not reach the page.
-// There the page handles all shortcuts itself, and closing the window quits.
+// Mac only: Electrobun has no menu on Linux, and on Windows its Cut, Copy and Paste miss the page.
 if (mac)
   ApplicationMenu.setApplicationMenu([
     { label: "Daftar", submenu: [{ role: "hide", accelerator: "h" }, { role: "quit", accelerator: "q" }] },
@@ -47,7 +46,7 @@ if (mac)
       submenu: [
         { label: "All Projects", action: "all-projects", accelerator: "p" },
         { type: "separator" },
-        // A key without a modifier gets Cmd. With one it gets only that, so these are Ctrl+1 to Ctrl+9.
+        // A key without a modifier gets Cmd; with one it gets only that, so these are Ctrl+1 to Ctrl+9.
         ...Array.from({ length: 9 }, (_, at) => ({ label: `Project ${at + 1}`, action: `project-${at + 1}`, accelerator: `ctrl+${at + 1}` })),
       ],
     },
@@ -67,25 +66,25 @@ const window = new BrowserWindow({
   frame: { width: 1200, height: 800 },
   ...(mac && {
     titleBarStyle: "hiddenInset", // The sidebar leaves room for the window buttons.
-    trafficLightOffset: { x: 6, y: 14 }, // In line with the buttons of the sidebar's top strip and of the page's header.
+    trafficLightOffset: { x: 6, y: 14 }, // In line with the buttons of the sidebar and the page header.
   }),
   rpc: bridge.rpc,
   // This page can reach the engine, so it must never be replaced by a web page.
   navigationRules: JSON.stringify(["^*", "views://main/*"]),
 });
 
-/** Where the window buttons are with `trafficLightOffset`, from the top left. */
+/** Where `trafficLightOffset` puts the window buttons, from the top left. */
 let lights: { x: number; y: number } | null = null;
 const setTitle = (title: string) => {
-  const placed = mac && !window.isFullScreen(); // There the buttons are not in the window.
+  const placed = mac && !window.isFullScreen(); // In full screen the buttons are not in the window.
   if (placed) lights ??= window.getWindowButtonPosition();
-  window.setTitle(title); // The Mac puts the buttons back in their own place, at once.
+  window.setTitle(title); // This makes the Mac put the buttons back in their own place.
   if (placed && lights) window.setWindowButtonPosition(lights.x, lights.y);
 };
 
 if (mac) keepAtLeast(window.ptr, 560, 420);
 
-// Closing: veto the native close, let the UI flush, close the database, then really quit.
+// Veto the native close, let the UI save, close the database, then quit.
 const closing = makeClosing({
   ask: (detail, sure) =>
     agreesToLose(

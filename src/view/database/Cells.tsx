@@ -39,22 +39,17 @@ export const Pill = ({ choice }: { choice: Choice }) => (
   </span>
 );
 
-/** Where a cell is: a table row ("t") or the property list of an open row ("p"). The list says when a value is missing. */
+/** A table row ("t") or the property list of an open row ("p"), which says when a value is missing. */
 type Area = "t" | "p";
-/** `result`: what a Formula column shows. `links`: what a Link column shows. */
 type Props = { row: Page; column: Column; area: Area; result?: Result | undefined; links?: Links | undefined };
 
 const Empty = ({ area }: Props) => (area === "p" ? <span className="none">None</span> : null);
 /** In the list, the mark of a value that is picked, not typed. */
 const Opens = ({ area }: Props) => (area === "p" ? <Icon name="updown" className="opens" /> : null);
-/** The same in the name of a cell. */
 const missing = ({ area }: Props) => (area === "p" ? "none" : "empty");
 const labelOf = ({ row, column }: Props) => `${column.name || "Untitled"}, ${titleOf(row)}`;
 
-/**
- * Enter goes to the same column one row down, Escape puts the saved value back.
- * Either way the field loses the focus, which saves it.
- */
+/** Enter goes one row down, Escape restores the saved value. Both blur the field, which saves it. */
 const keys = (stored: string) => (event: KeyboardEvent<HTMLInputElement>) => {
   if (isIme(event.nativeEvent)) return;
   const here = event.currentTarget;
@@ -73,7 +68,6 @@ const keys = (stored: string) => (event: KeyboardEvent<HTMLInputElement>) => {
   }
 };
 
-/** One cell, edited in place. The Name column is the row's title. */
 export function CellEditor(props: Props) {
   const { row, column } = props;
   const label = labelOf(props);
@@ -122,7 +116,7 @@ export function CellEditor(props: Props) {
       const shown = stored === null ? "" : numberText(stored, column);
       return (
         <input
-          // Not by a key, which makes a new field: a value that comes back would take away what is being typed.
+          // Not by a key: the new field would lose what is being typed when a value comes back.
           ref={(input) => {
             if (input && !(input === document.activeElement && document.hasFocus())) input.value = shown;
           }}
@@ -144,7 +138,7 @@ export function CellEditor(props: Props) {
             const { value: text, dataset } = event.currentTarget;
             const next = readNumber(text);
             event.currentTarget.value = shown;
-            if (text === dataset.was && dataset.typed === undefined) return; // Only looked at. The cell may have changed since, and that stays.
+            if (text === dataset.was && dataset.typed === undefined) return; // Only looked at: the cell may have changed since, and that stays.
             if (next !== null && !Number.isFinite(next)) toast(`${column.name || "This column"} takes numbers only, so it was left unchanged.`);
             else if (next !== latest()) save(next);
           }}
@@ -213,10 +207,7 @@ export function CellEditor(props: Props) {
   }
 }
 
-/**
- * The menu of a Select or Multi-select cell. `held`: it stays where it opened, while each tick changes the size of its button.
- * It hangs from the place its button had then. Scrolling would part the two, so it closes the menu.
- */
+/** `held`: stays where it opened while ticks resize its button. Scrolling would part the two, so it closes. */
 function ChoiceMenu({ held, name, button, children }: { held: boolean; name: string; button: ReactElement; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<{ getBoundingClientRect: () => DOMRect }>();
@@ -250,7 +241,7 @@ function ChoiceMenu({ held, name, button, children }: { held: boolean; name: str
   );
 }
 
-/** A formula's result: a field that only reads, so Tab, Enter and copying work as in the cells around it. */
+/** A read-only field, so Tab, Enter and copying work as in the cells around it. */
 function ResultCell(props: Props & { result: Result; label: string }) {
   const { column, area, result, label } = props;
   const text = resultText(result);
@@ -267,7 +258,7 @@ function ResultCell(props: Props & { result: Result; label: string }) {
     />
   );
   if (!result.note) return field;
-  // The list has room for the words; a table cell shows a mark, and the words are in its name and title.
+  // A table cell has room for a mark only; the words are in its name and title.
   return area === "p" ? (
     <>
       {field}
@@ -283,7 +274,6 @@ function ResultCell(props: Props & { result: Result; label: string }) {
   );
 }
 
-/** How many links have no name in the cell. */
 const moreThan = ({ names, count }: Links) => count - names.length;
 
 /** The names are cut to fit, the number of the others always shows. */
@@ -294,10 +284,10 @@ export const LinkNames = ({ links }: { links: Links }) => (
   </>
 );
 
-/** The names of the linked rows; a press opens the list to choose from. In the property list the names open their rows, and a button the list. */
+/** In the property list the names open their rows, and a button opens the picker. */
 function LinkCell({ row, column, area, links, label }: Props & { links: Links; label: string }) {
   const { names, count, problem } = links;
-  const words = problem ?? (names.join(", ") + (moreThan(links) ? ` +${moreThan(links)} more` : "")); // "+1" as it is seen: a name must hold the words on the button.
+  const words = problem ?? (names.join(", ") + (moreThan(links) ? ` +${moreThan(links)} more` : "")); // The accessible name must hold the button's words, "+1" too.
   const pick = {
     "data-col": column.id,
     "aria-haspopup": "dialog",
@@ -364,7 +354,7 @@ function DateCell(props: Props & { day: string | null; label: string }) {
         <Opens {...props} />
       </button>
     );
-  /** Saves what the user changed, or what Enter confirms: an empty cell opens on today, which must not be saved by just looking. */
+  /** Saves only a change or Enter: an empty cell opens on today, which looking must not save. */
   const end = (input: HTMLInputElement | null, focus: boolean, confirmed = false) => {
     back.current = focus;
     setEditing(false);
@@ -377,8 +367,7 @@ function DateCell(props: Props & { day: string | null; label: string }) {
       type="date"
       data-col={column.id}
       aria-label={label}
-      // Empty, WebKit draws today in the segments but the value stays "", so typing a day alone never makes a date.
-      // A real value makes every segment real.
+      // Empty, WebKit shows today but the value stays "", so typing a day alone never makes a date.
       defaultValue={day ?? iso(new Date())}
       autoFocus
       ref={(input) => {
@@ -398,7 +387,6 @@ function DateCell(props: Props & { day: string | null; label: string }) {
   );
 }
 
-/** The card of a row's properties. */
 export function PropList({ row, columns }: { row: Page; columns: readonly Side[] }) {
   const pages = useStore((state) => state.pages);
   const today = useStore((state) => state.today);

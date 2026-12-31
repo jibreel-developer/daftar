@@ -15,9 +15,9 @@ import { heldText, resultText, turnInto } from "./data.ts";
 import { inBrackets, offersOf } from "./offers.ts";
 
 type Format = "plain" | "rupees";
-/** A column as a formula. Its choices do not come along. */
+/** Its choices do not come along. */
 const asFormula = ({ id, name }: Column, formula: string, format: Format | null): Column => ({ id, name, type: "formula", formula, ...(format && { format }) });
-/** The same pages, but with this formula in the schema: what the whole notebook would be after Save. */
+/** What the whole notebook would be after Save. */
 const pagesWith = (pages: readonly Page[], database: string, id: string, formula: string, format: Format | null) =>
   pages.map((page) => {
     const schema = page.id === database ? schemaOf(page) : null;
@@ -26,7 +26,7 @@ const pagesWith = (pages: readonly Page[], database: string, id: string, formula
   });
 /** The format a formula suggests by itself. Null when its result is no number. */
 const hintOf = (check: ReturnType<typeof checkOf>) => ("kind" in check && check.kind === "number" ? check.format : null);
-/** A number's format follows what the formula suggests, until the user picks another one. */
+/** Follows what the formula suggests, until the user picks another one. */
 const formatFor = (column: Column, { hint, was }: Hints) => (hint && column.type === "formula" && column.format && column.format !== was ? column.format : hint);
 /** What the new formula suggests, and what the saved one did. */
 type Hints = { hint: Format | null; was: Format | null };
@@ -37,7 +37,7 @@ type Look = {
   wrong?: boolean;
   save?: { formula: string } & Hints;
 };
-/** What the line under the field says about a text, and what Save would store. */
+/** The line under the field, and what Save would store. */
 const lookAt = (pages: readonly Page[], database: string, column: Column, was: Format | null, first: Page | undefined, today: string, text: string): Look => {
   if (!text.trim()) return { line: "Write a formula. The buttons below put in columns and functions." };
   const names = fromNames(pages, database, text.trim());
@@ -78,19 +78,18 @@ type Props = {
   column: Column;
   /** The row whose result is shown. */
   first: Page | undefined;
-  /** The button of the column's header. It opens under it, and gives the focus back to it. */
+  /** The column header's button: it opens under it, and gives the focus back to it. */
   button: RefObject<HTMLElement | null>;
   close: () => void;
 };
 
-/** The formula of a column. Nothing is saved before Save, so Escape leaves the column as it was. */
+/** Nothing is saved before Save, so Escape leaves the column as it was. */
 export function FormulaEditor({ database, column, first, button, close }: Props) {
   const pages = useStore((state) => state.pages);
   const today = useStore((state) => state.today);
   const [before] = useState(() => (column.type === "formula" ? toNames(pages, database, column.formula ?? "") : ""));
   const [text, setText] = useState(before);
   const [saving, setSaving] = useState(false);
-  /** Why the last save failed. */
   const [problem, setProblem] = useState<string | null>(null);
   const was = useMemo(
     () => (column.type === "formula" ? hintOf(checkOf(pagesWith(pages, database, column.id, column.formula ?? "", null), database, column.id)) : null),
@@ -121,7 +120,7 @@ export function FormulaEditor({ database, column, first, button, close }: Props)
     }),
   );
 
-  /** Types at the caret, over the selection. As a command, because only that can be undone with ⌘Z. */
+  /** Types at the caret as a command, because only that can be undone with ⌘Z. */
   const insert = (what: string, back = 0) => {
     const here = field.current!;
     here.focus();
@@ -144,7 +143,7 @@ export function FormulaEditor({ database, column, first, button, close }: Props)
   const usable = offers.columns.filter((each) => each.id !== column.id);
 
   return (
-    // Modal: a click that misses it must not also open a page. Nor may it throw the text away.
+    // Modal: a click that misses it must not also open a page, nor throw the text away.
     <Popover open modal onOpenChange={(_, details) => (wentTo(details) && text !== before ? details.cancel() : close())}>
       <PopoverContent
         aria-label={`Formula of ${column.name || "Untitled"}`}
@@ -155,7 +154,7 @@ export function FormulaEditor({ database, column, first, button, close }: Props)
           const here = field.current!;
           here.focus();
           here.setSelectionRange(before.length, before.length);
-          // The Mac's own text replacements (a dash for two hyphens) would break a formula. React has no event for them.
+          // The Mac's text replacements (a dash for two hyphens) would break a formula. React has no event for them.
           here.addEventListener("beforeinput", (event) => event.inputType === "insertReplacementText" && event.preventDefault());
           return false;
         }}
@@ -210,7 +209,7 @@ export function FormulaEditor({ database, column, first, button, close }: Props)
   );
 }
 
-/** The result or what is wrong. A long one scrolls, and WebKit gives a box that scrolls no place in the Tab order by itself. */
+/** WebKit leaves a scrolling box out of the Tab order, so a long line adds itself. */
 function Line({ id, text, wrong }: { id: string; text: string; wrong: boolean }) {
   const box = useRef<HTMLParagraphElement>(null);
   const [long, setLong] = useState(false);
@@ -242,7 +241,7 @@ function Inserts({ label, items, pick }: { label: string; items: [key: string, n
   );
 }
 
-/** Formula in the Type menu. The engine refuses it while any row, also one in the trash, holds a value. */
+/** The engine refuses it while any row, also one in the trash, holds a value. */
 export function FormulaItem({ database, column, onSelect }: { database: string; column: Column; onSelect: () => void }) {
   const pages = useStore((state) => state.pages);
   const held = heldText(pages, database, column.id);
@@ -250,7 +249,7 @@ export function FormulaItem({ database, column, onSelect }: { database: string; 
   const refused = held !== null;
   return (
     <>
-      {/* Not `disabled`: that would dim the ring of the focus too, and the keys do reach it, for the reason under it. */}
+      {/* Not `disabled`: that dims the focus ring too, and the keys do reach it, for the reason under it. */}
       <DropdownMenuItem
         icon={TYPES.formula[1]}
         aria-disabled={refused || undefined}

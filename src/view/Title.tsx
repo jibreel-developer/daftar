@@ -3,7 +3,7 @@ import { getState, setOpenTitle, useStore } from "./store.ts";
 
 let field: HTMLElement | null = null;
 let focusBody: () => void = () => {};
-// ponytail: undo in the title is one step, back to what it was when the cursor came in.
+// Undo in the title is one step: back to the text when the cursor came in.
 let before = "";
 let undone: string | null = null;
 
@@ -39,7 +39,7 @@ export const title = {
   },
 };
 
-/** The page title, typed right on the page. React does not write it while it has the focus. */
+/** React does not write it while it has the focus. */
 export function Title({ editable, onEnter }: { editable: boolean; onEnter: () => void }) {
   const text = useStore((state) => state.open?.title ?? "");
   const locked = useStore((state) => state.locked);
@@ -48,7 +48,7 @@ export function Title({ editable, onEnter }: { editable: boolean; onEnter: () =>
 
   useEffect(() => {
     const here = (field = own.current!);
-    // WebKit's own undo list spans every page of this window. Not through React, which renames this event.
+    // WebKit's own undo list spans the whole window. Not through React, which renames this event.
     const keepUndoHere = (event: InputEvent) => {
       if (event.inputType === "historyUndo" || event.inputType === "historyRedo") event.preventDefault();
     };

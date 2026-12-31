@@ -8,15 +8,15 @@ import { Command, CommandInput, CommandItem, CommandList } from "./ui/command.ts
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog.tsx";
 import { ifLost } from "./ui/focus.ts";
 
-/** Whether the engine lets a page or folder go inside `parent`, or to the top level for null. */
+/** `parent` null is the top level. */
 export const canGoInside = (pages: readonly Page[], page: Page, parent: Page | null) =>
   parent === null ||
   (!isDatabase(parent) && (!isFolder(page) || isFolder(parent)) && parent.id !== page.id && !ancestorsOf(pages, parent).includes(page));
 
-/** Every page and folder in the order of the sidebar, without database rows. */
+/** In sidebar order, without database rows. */
 export const inOrder = (pages: readonly Page[]) => {
   const rows: Page[] = [];
-  const next = [...childrenOf(pages, null)].reverse(); // A list, as pages can be thousands of levels deep.
+  const next = [...childrenOf(pages, null)].reverse(); // No recursion: pages can be thousands of levels deep.
   for (let page; (page = next.pop()); ) {
     rows.push(page);
     for (const each of [...childrenOf(pages, page.id)].reverse()) next.push(each);
@@ -25,7 +25,6 @@ export const inOrder = (pages: readonly Page[]) => {
 };
 const LISTED = 100;
 
-/** Asks where a page or folder goes. */
 export function MoveDialog({ id }: { id: string }) {
   const pages = useStore((state) => state.pages);
   const [typed, setTyped] = useState("");

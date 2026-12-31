@@ -14,7 +14,7 @@ import { choosePageFor } from "./views.ts";
 
 type Item = { id: string; group: string; label: string; icon: IconName; words: string; run: (editor: Editor) => unknown };
 
-/** Puts a text block where the cursor is, or below when this one already has text. */
+/** Goes below the current block when that already has text. */
 const addText = (type: TextBlock) => (editor: Editor) => {
   const { state } = editor;
   const block = lineAt(state.doc, state.selection.from);
@@ -28,7 +28,7 @@ const addText = (type: TextBlock) => (editor: Editor) => {
   if (type !== "text") addText(type)(editor);
 };
 
-/** Puts a block without text at the cursor, always with a line to go on writing below it. */
+/** Always leaves a line below it to go on writing. */
 const addObject = (editor: Editor, name: "horizontalRule" | "pageLink" | "databaseLink", attrs?: object) => {
   const { state } = editor;
   const { $from } = state.selection;
@@ -65,7 +65,6 @@ const addLink = (editor: Editor) => {
   });
 };
 
-/** A new database inside the open page, and a card for it where "/" was typed. */
 const addDatabase = (view: View) => async (editor: Editor) => {
   const id = await newDatabase(getState().open?.id ?? null, false);
   if (id && !editor.isDestroyed) addObject(editor, "databaseLink", { database: id, tab: view });
@@ -96,7 +95,7 @@ const show = (menu: Menu | null) => {
   shown = menu !== null;
   draw(menu);
 };
-/** While it is, the arrow keys belong to it. */
+/** While it is shown, the arrow keys belong to it. */
 export const slashMenuShown = () => shown;
 let onKey: (event: KeyboardEvent) => boolean = () => false;
 
@@ -116,7 +115,7 @@ export const Slash = Extension.create({
         char: "/",
         allowSpaces: true, // "/numbered list"
         allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
-        // A row holds no database, so its "/" menu has no Database group.
+        // A row holds no database, so its menu has no Database group.
         items: ({ query }) => {
           const row = databaseOf(livePage(getState().open?.id ?? null)) !== null;
           return ITEMS.filter((item) => !(row && item.group === "Database") && matchesCommand(query, item));
@@ -176,7 +175,6 @@ export function SlashMenu() {
       field.removeAttribute("aria-activedescendant");
     };
   });
-  // Clicking elsewhere puts it away. Clicks inside never reach this: they are handled on press.
   useEffect(() => {
     if (!menu) return;
     const away = (event: Event) => {

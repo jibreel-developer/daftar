@@ -1,4 +1,3 @@
-/** What the engine needs to know about a page's document and how to search its text. */
 import type { Column } from "./api.ts";
 import { wordsOf } from "./pages.ts";
 
@@ -23,7 +22,7 @@ const textOf = (node: unknown): string => {
   return parts.join(inline ? "" : "\n");
 };
 
-/** The document's text, one line per block. Throws if `doc` is not an editor document. */
+/** One line per block. Throws if `doc` is not an editor document. */
 export const plainText = (doc: string): string => {
   const json: unknown = JSON.parse(doc);
   if (!isObject(json) || json.type !== "doc" || !Array.isArray(json.content)) throw new Error("it is not a document");
@@ -38,20 +37,17 @@ export const EMPTY_DOC = JSON.stringify({ type: "doc", content: [{ type: "paragr
 
 export const foldQuery = (query: string) => query.normalize("NFC").toLowerCase().trim();
 
-/** For names that look the same: written with other codes, or with signs that do not show. */
+/** For names that look the same: other character codes, or invisible characters. */
 export const looks = (name: string) => name.normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}+/gu, "").replace(/\s+/g, " ").trim();
 
 export const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-/** A name on one plain line: no control characters or turned writing directions, and cut to `most` whole letters. */
+/** One line, no control or direction characters, cut to `most` whole letters. */
 export const plainLine = (text: string, most: number) => {
   const clean = text.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+/gu, " ").trim();
   return Array.from(letters.segment(clean), (each) => each.segment).slice(0, most).join("").trim();
 };
 
-/**
- * Finds `query` (already folded) in `text`. Returns the line around the first match, split in three
- * for highlighting. The highlight covers whole letters: half of "क्षि" would not draw correctly.
- */
+/** The line of the first match, split in three. `query` must be folded. Keeps letters like "क्षि" whole. */
 export const findIn = (text: string, query: string): [before: string, match: string, after: string] | null => {
   const source = text.normalize("NFC");
   const folded = source.toLowerCase();
@@ -86,10 +82,7 @@ export const findIn = (text: string, query: string): [before: string, match: str
   return [(cut ? "…" : "") + line.slice(cut, a), line.slice(a, b), line.slice(b, tail)];
 };
 
-/**
- * The words of a row's values, one per line, so search finds rows by them: choice labels, not ids.
- * Goes into `text` in the same write as `props`. Values of deleted columns are left out.
- */
+/** A row's values as search text, one per line. Must be stored in the same write as `props`. */
 export const propsText = (values: Record<string, unknown>, columns: readonly Column[]): string =>
   columns
     .flatMap((column) => wordsOf(values[column.id], column))
@@ -97,5 +90,4 @@ export const propsText = (values: Record<string, unknown>, columns: readonly Col
     .filter((line) => line !== "")
     .join("\n");
 
-/** What search reads for a page: its document's text, then its values' text. */
 export const pageText = (docText: string, valuesText: string) => [docText, valuesText].filter((part) => part !== "").join("\n");

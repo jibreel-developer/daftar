@@ -10,7 +10,7 @@ import { columnOf, columnsOf, linkedRows } from "./links.ts";
 import { databaseIn, type Notebook, openNotebook } from "./notebook.ts";
 import { readProps, readSchema, rowsOf } from "./pages.ts";
 
-// Jobs, customers and items worked out by hand, through a real notebook. The formulas are typed by name, as in the editor.
+// Results worked out by hand, through a real notebook. Formulas are typed by name, as in the editor.
 const TODAY = "2026-12-23";
 const uuid = () => crypto.randomUUID();
 const withNotebook = <A>(use: (notes: Notebook, folder: string) => Effect.Effect<A, unknown>) => {
@@ -20,7 +20,7 @@ const withNotebook = <A>(use: (notes: Notebook, folder: string) => Effect.Effect
 const pageOf = (pages: readonly Page[], id: string) => pages.find((page) => page.id === id)!;
 const schemaOf = (pages: readonly Page[], id: string) => readSchema(pageOf(pages, id).schema) as DatabaseSchema;
 const propsOf = (pages: readonly Page[], id: string) => readProps(pageOf(pages, id).props);
-/** A cell as one value: the amount without its sign for rupees, null when empty, "!…" for an error. */
+/** A cell: the amount without its rupee sign, null when empty, "!…" for an error. */
 const cell = (pages: readonly Page[], row: string, column: string) => {
   const result = resultOf(pages, pageOf(pages, row), { id: column }, TODAY);
   switch (result.kind) {
@@ -54,8 +54,8 @@ const say = (notes: Notebook, database: string, id: string, name: string, typed:
   });
 
 /**
- * Ravi has j1 (3 × Tea 10.03, all of it paid), j2 (2 × Rice 60) and j3 (Tea, no quantity yet). Asha has j4 (1 × Rice).
- * Amount is rounded and then GST, so j1 is 30.09 + 5.42 = 35.51.
+ * Ravi: j1 (3 × Tea 10.03, all paid), j2 (2 × Rice 60), j3 (Tea, no quantity). Asha: j4 (1 × Rice).
+ * Amount is rounded before GST, so j1 is 30.09 + 5.42 = 35.51.
  */
 const start = (notes: Notebook) =>
   Effect.gen(function* () {
@@ -96,7 +96,7 @@ const start = (notes: Notebook) =>
         return id;
       });
     for (const id of [items, customers, jobs]) {
-      const [first] = rowsOf(pages, id); // The row every new database starts with.
+      const [first] = rowsOf(pages, id); // Every new database starts with one row.
       yield* notes.trash(first!.id);
       yield* notes.remove(first!.id);
     }
@@ -113,7 +113,7 @@ const start = (notes: Notebook) =>
   });
 type Start = Effect.Success<ReturnType<typeof start>>;
 
-/** Every result of the start data, as worked out by hand. */
+/** Every result of the start data, worked out by hand. */
 const unchanged = (pages: readonly Page[], { ravi, asha, j1, j2, j3, j4 }: Start) => {
   expect(cells(pages, j1, JOB)).toEqual([30.09, 5.42, 35.51, 0, "Paid"]);
   expect(cells(pages, j2, JOB)).toEqual([120, 21.6, 141.6, 141.6, "Due"]);
@@ -125,11 +125,9 @@ const unchanged = (pages: readonly Page[], { ravi, asha, j1, j2, j3, j4 }: Start
   expect(SUMS.map((column) => note(pages, asha, column))).toEqual(same(3, null));
   expect([note(pages, ravi, "count"), note(pages, asha, "count")]).toEqual([null, null]);
 };
-/** One notebook with the start data, for one test. */
 const shop = (use: (notes: Notebook, made: Start, folder: string) => Effect.Effect<unknown, unknown>) => () =>
   withNotebook((notes, folder) => Effect.flatMap(start(notes), (made) => use(notes, made, folder)));
 
-// ── Money ────────────────────────────────────────────────────────────────────
 test("four jobs and two customers, to the paisa; a new rate or quantity reaches the totals", shop((notes, made) =>
   Effect.gen(function* () {
     const { tea, ravi, j1, j2 } = made;
@@ -230,7 +228,6 @@ test("a job of two customers counts in full for both", shop((notes, { ravi, asha
   }),
 ));
 
-// ── Both sides ───────────────────────────────────────────────────────────────
 test("one change to a link is one id in one row, seen from both sides", shop((notes, made) =>
   Effect.gen(function* () {
     const { customers, ravi, asha, j1, j2, j3, j4 } = made;
@@ -245,10 +242,10 @@ test("one change to a link is one id in one row, seen from both sides", shop((no
     expect(jobsOf(pages, ravi)).toEqual([j1, j2, j3]);
     unchanged(pages, made);
 
-    // Quick changes of one link, and of one row from both sides, each a call of its own.
+    // Quick changes to one link, and to one row from both sides.
     for (const on of [true, false, true]) pages = yield* notes.setLink(j4, "customer", ravi, on);
     expect(propsOf(pages, j4).customer).toEqual([asha, ravi]);
-    // The one in the middle fails: the others are kept.
+    // The middle one fails, the others are kept.
     yield* notes.trash(j3);
     yield* notes.trash(j1);
     yield* notes.setLink(j2, "customer", asha, true);
@@ -298,7 +295,6 @@ test("links that cannot be seen stay in place while others come and go", shop((n
   }),
 ));
 
-// ── Undo ─────────────────────────────────────────────────────────────────────
 test("Undo of a deleted link column brings back both sides, also a link to a row in the trash", shop((notes, made) =>
   Effect.gen(function* () {
     const { customers, jobs, ravi, asha, j1, j4, drop } = made;
@@ -349,7 +345,6 @@ test("putting a quantity back leaves a link made in the meantime", shop((notes, 
   }),
 ));
 
-// ── Trash, restore, deleted forever ──────────────────────────────────────────
 test("an item in the trash is an error in its jobs and their customer, also for a job without a quantity", shop((notes, made) =>
   Effect.gen(function* () {
     const { tea, ravi, asha, j1, j2, j3, j4 } = made;
@@ -359,7 +354,7 @@ test("an item in the trash is an error in its jobs and their customer, also for 
     expect([cells(pages, ravi, [...SUMS, "count"]), cell(pages, asha, "total")]).toEqual([[...same(3, IN_TRASH), 3], 60]);
     unchanged(yield* notes.restore(tea), made);
 
-    // Unlinked while it is in the trash: a surprise link does not come back with it.
+    // Unlinked while trashed: the link does not come back with the item.
     yield* notes.trash(tea);
     pages = yield* notes.setLink(j1, "item", tea, false);
     expect([cell(pages, j1, "amount"), cell(pages, ravi, "total")]).toEqual([null, IN_TRASH]); // j3 still has it.
@@ -390,11 +385,11 @@ test("an item deleted forever: empty, not 0 and not an error; its id stays and d
     yield* say(notes, jobs, "items", "How many", "count([Item])");
     yield* notes.trash(tea);
     let pages = yield* notes.remove(tea);
-    expect(cells(pages, j1, JOB)).toEqual([null, null, null, -35.51, "Due"]); // Only Paid is left: an empty bill counts as 0 beside it.
+    expect(cells(pages, j1, JOB)).toEqual([null, null, null, -35.51, "Due"]); // Only Paid is left: the empty bill counts as 0 beside it.
     expect([cell(pages, ravi, "total"), note(pages, ravi, "total")]).toEqual([120, "2 of 3 linked rows are empty"]);
     pages = yield* notes.setLink(j1, "item", rice, true);
     expect([propsOf(pages, j1).item, cell(pages, j1, "amount")]).toEqual([[tea, rice], 180]);
-    // The id is no linked row, so it is not counted as an empty one either.
+    // The id of a row that is gone is not counted as an empty row.
     expect([...cells(pages, j1, ["rates", "items"]), note(pages, j1, "rates")]).toEqual([60, 1, null]);
   }),
 ));
@@ -454,7 +449,6 @@ test("a customer in the trash is an error in each job that pulls the total", sho
   }),
 ));
 
-// ── What is in the file ──────────────────────────────────────────────────────
 test("the file holds links once, on the main side, and never a result", shop((notes, { jobs, customers, ravi, j1, j2 }, folder) =>
   Effect.gen(function* () {
     const read = () => {
@@ -470,7 +464,7 @@ test("the file holds links once, on the main side, and never a result", shop((no
     for (const row of rows.filter((each) => each.parent === customers)) expect(JSON.parse(row.props!)).toEqual({ v: 1, values: {} });
     for (const row of rows) expect([row.props, row.text].join("\n")).not.toMatch(/30\.09|150\.09|"Paid"|Due|₹|\b120\b/);
 
-    // One more link column and one link: only that schema and that row differ.
+    // One more link column and one link: only that schema and row differ.
     const schema = schemaOf(yield* notes.list, jobs);
     yield* notes.setSchema(jobs, { ...schema, columns: [...schema.columns, { id: "ship", name: "Ship to", type: "relation", target: customers, back: "Shipped" }] });
     yield* notes.setLink(j2, "ship", ravi, true);

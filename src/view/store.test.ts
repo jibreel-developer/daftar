@@ -5,9 +5,9 @@ import { newSchema, readProps, readSchema, withCell, withLink, writeProps, write
 import { projectName } from "../project.ts";
 import { EMPTY_DOC } from "../text.ts";
 import { PLAIN } from "../theme.ts";
-import "./editor/schema.ts"; // Before the stand-in below, which the editor would take for a real window.
+import "./editor/schema.ts"; // Before the stub below, which the editor would take for a real window.
 
-// The store runs in the window. This is the little of it that it needs.
+// The little of a window that the store needs.
 const body = {};
 Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
@@ -26,7 +26,6 @@ let pages: Page[] = [];
 let log: string[] = [];
 const fail = { setCell: "", setLink: "", setSchema: "", updatePage: false, openPage: "", nextCommand: 0, flushed: 0, saveTheme: false, savePage: "", switchProject: "" };
 let onDisk: Settings;
-/** What the engine answers for a row's history, and when. */
 let history: (id: string) => Promise<readonly Change[]> = async () => [];
 let themeOnDisk: Theme;
 let saves = 0;
@@ -62,7 +61,7 @@ const engine = {
     log.push(`cell ${folder} ${column}`);
     return (pages = pages.map((each) => (each.id === id ? { ...each, props: writeProps(withCell(each.props, column, value)) } : each)));
   },
-  /** `fail.setLink` names the other row whose link cannot be saved. Refuses what cannot be read, as the engine does. */
+  /** `fail.setLink` names the other row whose link fails. Refuses the unreadable, as the engine does. */
   setLink: async ({ folder, row, column, other, on }: { folder: string; row: string; column: string; other: string; on: boolean }) => {
     await Bun.sleep(5);
     const next = withLink(pages.find((each) => each.id === row)!.props, column, other, on);
@@ -193,7 +192,7 @@ test("a deleted page does not stay open when the next one cannot be read", async
   await store.trashPage("a");
   expect(store.getState().open).toBeNull();
   expect(store.getState().toast).toMatchObject({ text: "cannot read it" });
-  expect(store.getState().toast!.undo).toBeFunction(); // Undo is still offered.
+  expect(store.getState().toast!.undo).toBeFunction();
 });
 
 test("one error ends neither the menu commands nor closing", async () => {
@@ -243,13 +242,13 @@ test("a schema change that is refused is told to its form, not in a toast, and w
   expect((readSchema(store.getState().pages.at(-1)!.schema) as typeof schema).columns[1]!.name).toBe("Status one two");
 });
 
-/** A database `db` with a number `n` and a text `t`, sorted or not, and its row `row` with n = 1. */
+/** Database `db` with number `n` and text `t`, sorted or not; its row `row` has n = 1. */
 const withRow = async (sorted = false) => {
   const schema = newSchema();
   const columns: Column[] = [...schema.columns, { id: "n", name: "N", type: "number" }, { id: "t", name: "T", type: "text" }];
   const table = { ...schema.tabs.table, sort: sorted ? { column: "n", desc: false } : null };
   pages = [...pages, { ...page("db"), schema: writeSchema({ columns, tabs: { ...schema.tabs, table } }) }, { ...page("row"), parent: "db", props: writeProps({ n: 1 }) }];
-  await store.restorePage("db"); // Any change brings the store the whole list.
+  await store.restorePage("db"); // Any change sends the store the whole list.
   return () => store.livePage("row")!.props;
 };
 
@@ -307,7 +306,7 @@ test("a text cell, and any cell of a sorted database, shows once it is saved", a
   expect(props()).toBe(writeProps({ n: 2 }));
 });
 
-/** Closing takes the focus from a field, which saves its cell. */
+/** Closing blurs a field, which saves its cell. */
 const leaving = (save: () => void) => {
   const blur = () => (Object.assign(document, { activeElement: body }), save());
   Object.assign(document, { activeElement: { matches: () => true, blur } });
@@ -343,7 +342,7 @@ test("a cell never lands in the notebook that is opened next", async () => {
   const late = store.setCell("row", "t", "late"); // While the folder is being chosen.
   await Promise.all([switched, late]);
   expect(store.getState().folder).toBe("/copy");
-  expect(log).toEqual(["choose disk full", "cell /notes t"]); // Which the engine refuses: that notebook is closed.
+  expect(log).toEqual(["choose disk full", "cell /notes t"]); // Refused: that notebook is closed.
 });
 
 test("what was asked for in one notebook does not happen in the next, whose copies have the same ids", async () => {
@@ -382,8 +381,8 @@ test("closing is answered also when another notebook was opened while it waited"
 });
 
 /**
- * Customers a and b, and jobs j1 and j2 with a number `n` and links in `cust`. The jobs are sorted and filtered,
- * which must not keep a link from showing at once. Gives both sides of the link, and a job's values.
+ * Customers a and b; jobs j1 and j2 with a number `n` and links in `cust`.
+ * Jobs are sorted and filtered, which must not delay a link from showing.
  */
 const withLinks = async (links: Record<string, unknown> = {}) => {
   const schema = newSchema();
@@ -494,7 +493,7 @@ test("hiding the other side of a link says where to show it again, and Undo give
   undo();
   await until(() => back() !== null);
   expect([back(), store.getState().toast]).toEqual(["Orders", null]);
-  // Shown and renamed since: a late Undo leaves that name.
+  // Shown and renamed since: a late Undo keeps that name.
   await store.editSchema("jobs", (now) => ({ ...now, columns: now.columns.map((column) => (column.id === "cust" ? { ...column, back: "Newer" } : column)) }));
   undo();
   await store.restorePage("jobs");
@@ -503,7 +502,7 @@ test("hiding the other side of a link says where to show it again, and Undo give
   fail.setSchema = "disk full";
   await store.hideSide(other);
   expect([back(), store.getState().toast!.text, store.getState().toast!.undo]).toEqual(["Newer", "disk full", undefined]);
-  // Nor does an Undo go along into the notebook opened next.
+  // Nor does Undo carry over into the next notebook.
   fail.setSchema = "";
   await store.hideSide(other);
   expect(store.getState().toast!.undo).toBeFunction();
@@ -516,7 +515,7 @@ test("a theme is saved once when its panel closes, before another notebook opens
   saves = 0;
   for (const strength of [10, 20, 30]) tried(strength);
   await store.changeSettings({ sidebarWidth: 300 });
-  expect([saves, onDisk.sidebarWidth]).toEqual([0, 300]); // Not at every move, nor with the settings of the whole app.
+  expect([saves, onDisk.sidebarWidth]).toEqual([0, 300]); // Not on every move, nor with the app's settings.
   await store.changeSettings({ panelWidth: 340 });
   await store.changeSettings({ sidebarWidth: 260 });
   expect(onDisk).toEqual({ ...settings, panelWidth: 340 });
@@ -529,7 +528,7 @@ test("a theme is saved once when its panel closes, before another notebook opens
 
   tried(50);
   const saving = store.keepTheme();
-  tried(60); // While the one before is being saved.
+  tried(60); // While the previous one is being saved.
   await saving;
   await store.keepTheme();
   expect(themeOnDisk.look.strength).toBe(60);
@@ -555,7 +554,7 @@ test("a theme is saved once when its panel closes, before another notebook opens
   expect([log, themeOnDisk.look.strength]).toEqual([["seen", "theme /copy", "flushed null"], 70]);
 });
 
-/** Types a title in the open page, whose editor is this one. */
+/** Types a title in the open page, and stands in for its editor. */
 const typeTitle = (title: string) => {
   store.setEditor({ read: () => ({ type: "doc" }), lock: async () => {}, unlock() {}, focus() {}, undo() {}, redo() {} });
   store.setOpenTitle(title);
@@ -568,7 +567,7 @@ test("switching saves the text, a rename and the theme in the old project first,
   await store.goToProject("/two");
   expect(log).toEqual(["renamed b renamed", "saved /notes a typed", "theme /notes", "switch /two null"]);
   expect(store.getState()).toMatchObject({ folder: "/two", open: { id: "b" }, locked: false, notice: null, theme: { accent: "graphite" } });
-  await Bun.sleep(600); // No save of the old page comes after it.
+  await Bun.sleep(600); // No late save of the old page.
   expect(log.length).toBe(4);
 });
 
@@ -585,7 +584,7 @@ test("a switch that fails leaves the project open with its text, and the engine 
 });
 
 test("a rename or a cell from a field that ends after the switch never lands in the next project, and is told", async () => {
-  // The pages of the next project have the same ids, as in a copy.
+  // The next project has the same page ids, as in a copy.
   const switched = store.goToProject("/two");
   await until(() => log.length === 1);
   expect(store.getState().locked).toBe("all");
@@ -603,8 +602,8 @@ test("a rename or a cell from a field that ends after the switch never lands in 
 
   log = [];
   await store.setCell("b", "n", 1, "/notes");
-  expect(log).toEqual(["cell /notes n"]); // Which the engine refuses, see above.
-  expect(store.livePage("b")!.props ?? null).toBeNull(); // Nor does what the old project answers show here.
+  expect(log).toEqual(["cell /notes n"]); // Refused, as above.
+  expect(store.livePage("b")!.props ?? null).toBeNull(); // Nor does the old project's answer show here.
 });
 
 test("a rename the user gave up on when asked is not tried again in the next project", async () => {
@@ -613,7 +612,7 @@ test("a rename the user gave up on when asked is not tried again in the next pro
   await store.goToProject("/two");
   expect(log).toEqual(["switch /two disk full"]);
   fail.updatePage = false;
-  await Bun.sleep(1100); // Longer than the pause between tries.
+  await Bun.sleep(1100); // Longer than the retry pause.
   expect(log.length).toBe(1);
 });
 
@@ -776,7 +775,7 @@ test("a restored title shows in the open row at once, is not an edit, and later 
   await store.retrySave();
   expect(log.at(-1)).toBe("saved /notes j1 before");
 
-  // One typed while the engine answers is newer.
+  // A title typed while the engine answers is newer.
   const again = store.restoreChange(titleChange(2));
   await Bun.sleep(2);
   store.setOpenTitle("newer");
@@ -805,7 +804,7 @@ test("a restored title takes the place of a rename that is still waiting, but no
   expect(store.getState().open!.title).toBe("failed");
   expect(await store.restoreChange(titleChange(1))).toBe(true);
   expect([store.getState().open!.title, titleIn("j1"), store.getState().renaming]).toEqual(["before", "before", "saved"]);
-  await Bun.sleep(1100); // The next try of the rename.
+  await Bun.sleep(1100); // Time for the rename's next try.
   await store.openPage("customers");
   expect([titleIn("j1"), onDiskTitle()]).toEqual(["before", "before"]);
 
@@ -819,11 +818,11 @@ test("a restored title takes the place of a rename that is still waiting, but no
   expect([store.getState().open!.title, onDiskTitle()]).toEqual(["newer", "newer"]);
   store.setEditor(null);
 
-  // A row whose text cannot be read has no saver: its renames go the other way.
+  // A row with unreadable text has no saver: its renames go the other way.
   pages = [...pages, { ...page("odd"), parent: "jobs", props: writeProps({}) }];
   await store.restorePage("jobs");
   await store.openRow("odd");
-  store.renamePage("odd", "first"); // Its turn comes before the restore, and saves the newest one already.
+  store.renamePage("odd", "first"); // Runs before the restore, and already saves the newest name.
   expect(store.getState().open).toMatchObject({ id: "odd", doc: null });
   const again = store.restoreChange(titleChange(3));
   store.renamePage("odd", "newest");

@@ -57,7 +57,7 @@ const CannotShow = ({ why }: { why: string | null }) => (
   </p>
 );
 
-/** Keeps an error while drawing a page inside the page, so the sidebar still works. */
+/** Keeps a drawing error inside the page, so the sidebar still works. */
 class Guard extends Component<{ children: ReactNode }, { error: unknown }> {
   override state = { error: null };
   static getDerivedStateFromError = (error: unknown) => ({ error: error ?? "Unknown error" });
@@ -78,7 +78,6 @@ class Guard extends Component<{ children: ReactNode }, { error: unknown }> {
 
 const focusText = () => document.querySelector<HTMLElement>(".tiptap")?.focus();
 
-/** The open page's own parts: title, last edit and its text. */
 function PageBody({ page, open }: { page: Page; open: OpenPage }) {
   return (
     <>
@@ -91,10 +90,9 @@ function PageBody({ page, open }: { page: Page; open: OpenPage }) {
 
 const ROW_VIEWS = [["details", "Details"], ["history", "History"]] as const;
 
-/** What an open row shows. It looks and works like the views of a database, which may be on screen beside it. */
 function RowSwitch({ view }: { view: (typeof ROW_VIEWS)[number][0] }) {
   const choose = (next: typeof view) => {
-    document.getElementById(`tab-${next}`)?.focus(); // First: a field that is hidden with the focus in it would not save.
+    document.getElementById(`tab-${next}`)?.focus(); // First: a field hidden while it has the focus would not save.
     set({ rowView: next });
   };
   return (
@@ -128,7 +126,6 @@ function RowSwitch({ view }: { view: (typeof ROW_VIEWS)[number][0] }) {
   );
 }
 
-/** A database row in cards, the same in the panel and as a full page: its title, its properties, its text. Or its history. */
 function RowBody({ row, database, open }: { row: Page; database: Page; open: OpenPage }) {
   const pages = useStore((state) => state.pages);
   const view = useStore((state) => state.rowView);
@@ -136,7 +133,7 @@ function RowBody({ row, database, open }: { row: Page; database: Page; open: Ope
   return (
     <div className="page details">
       <RowSwitch view={view} />
-      {/* Only hidden, never taken away: the editor keeps its undo list and its place. */}
+      {/* Hidden, never unmounted: the editor keeps its undo list and its place. */}
       <div role="tabpanel" id="row-details" aria-labelledby="tab-details" hidden={view !== "details"}>
         <header className="sheet">
           <p className="of">
@@ -245,13 +242,13 @@ function RowPanel({ row, database, open, inert }: { row: Page; database: Page; o
   );
 }
 
-/** Only this is drawn again while its edge is dragged, not the row in it. */
+/** Separate, so dragging its edge does not redraw the row in it. */
 function Panel({ inert, children }: { inert: boolean; children: ReactNode }) {
   const chosen = useStore((state) => state.settings.panelWidth ?? state.settings.sidebarWidth);
   const [held, hold] = useState<number | null>(null);
   const width = held ?? chosen;
   const panel = useRef<HTMLElement>(null);
-  /** With what the page beside it can give away. */
+  /** Its own width plus what the page beside it can give away. */
   const room = () => {
     const page = document.getElementById("col")!;
     return panel.current!.offsetWidth + page.offsetWidth - Number.parseFloat(getComputedStyle(page).minWidth);
@@ -266,7 +263,7 @@ function Panel({ inert, children }: { inert: boolean; children: ReactNode }) {
 
 function Bar({ page }: { page: Page | null }) {
   const pages = useStore((state) => state.pages);
-  // A title of another page that is not on disk yet counts too.
+  // Includes a title of another page that is not on disk yet.
   const busy = useStore((state) => state.status === "saving" || state.renaming === "saving");
   const failed = useStore((state) => typeof state.status === "object" || typeof state.renaming === "object");
   const sidebar = useStore(sidebarShown);
@@ -363,7 +360,6 @@ function PageMenu({ page }: { page: Page }) {
   );
 }
 
-/** Problems stay on screen until they are solved or put away. */
 function Alerts() {
   const status = useStore((state) => state.status);
   const notice = useStore((state) => state.notice);

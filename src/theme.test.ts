@@ -53,7 +53,7 @@ test("moving a colour of the field keeps its lightness, and a grey can still bec
     expect(far.s).toBeGreaterThan(0.6);
     expect(far.l).toBeWithin(0.39, 0.87);
   }
-  // A colour, however pale or deep, and all that the first takes along.
+  // A colour, however pale or deep, and those the first takes along.
   const set = ["#c9c8f2", "#200000", "#000000", "#ffffff"].map(hslOf);
   const turnedSet = by(set, 0, 30, -20);
   expect(turnedSet.map((stop) => hslOf(hexOfStop(stop)).l.toFixed(2))).toEqual(set.map(({ l }) => l.toFixed(2)));
@@ -76,7 +76,7 @@ test("text, outlines and buttons can be seen with every theme", () => {
       if (by < worst.by) worst = { of: `${of}: ${ink} on ${each}`, by };
     }
   };
-  /** The average light of a colour under grain.png, whose dots are black or white and more or less see-through. `above` lies over the grain. */
+  /** Average light of a colour under grain.png's black and white dots. `above` lies over the grain. */
   const parts = (colour: string) => (colour[0] === "#" ? [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16)) : colour.match(/[\d.]+/g)!.map(Number));
   const linear = (value: number) => (value <= 10.3 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4);
   const light = (colour: string, grain = 0, above = "rgb(0 0 0 / 0)") => {
@@ -127,16 +127,16 @@ test("text, outlines and buttons can be seen with every theme", () => {
               for (const each of ["ctl", "ring", "fill"]) check(`${name} ground ${each}`, tokens[`--ground-${each}`]!, ground, 3);
               for (const each of ["fill", "fill2"]) check(`${name} on ground ${each}`, tokens["--ground-on-fill"]!, [tokens[`--ground-${each}`]!], 4.5);
               expect(tokens["--ground-over"]).not.toMatch(/ \/ 0/); // Solid.
-              // The same from what the stylesheet gets, not from the sums themselves. The grain lies under the text here.
+              // The same from the stylesheet's values. The grain lies under the text here.
               const plates = [undefined, ...STATES.map((each) => tokens[each === "raise" ? "--raise" : `--ground-${each}`]!)];
               const seen = passed(tokens["--ground-over"]!).flatMap((stop) => plates.map((plate) => light(stop, noise, plate)));
               for (const each of ["text", "muted", "danger", "accent"]) checkLight(`${name} seen ground ${each}`, light(tokens[`--ground-${each}`]!), seen, 4.5);
               checkLight(`${name} seen ground ctl`, light(tokens["--ground-ctl"]!), seen, 3);
-              // The cards of an open row are a box on the ground, and their controls a field on that box.
+              // An open row's cards are a box on the ground, their controls a field on that box.
               const box = tokens["--ground-box"]!;
               const card = passed(tokens["--ground-over"]!).flatMap((stop) => [box, stacked(box, tokens["--ground-field"]!)].map((plate) => light(stop, noise, plate)));
               for (const each of ["text", "muted", "danger", "accent"]) checkLight(`${name} card ${each}`, light(tokens[`--ground-${each}`]!), card, 4.5);
-              // The chosen one of Details and History, on a box: a field where the ground is light, else raised.
+              // The chosen tab, on a box: a field where the ground is light, else raised.
               if (tokens["--ground-scheme"] === "dark") {
                 const chosen = passed(tokens["--ground-over"]!).map((stop) => light(stop, noise, stacked(box, tokens["--raise"]!)));
                 checkLight(`${name} chosen tab`, light(tokens["--ground-text"]!), chosen, 4.5);
@@ -144,11 +144,11 @@ test("text, outlines and buttons can be seen with every theme", () => {
               }
               for (const each of ["ctl", "ring", "fill"]) checkLight(`${name} card ${each}`, light(tokens[`--ground-${each}`]!), card, 3);
             } else for (const each of ["text", "muted"] as const) checkLight(`${name} grey ground ${each}`, light(tokens[`--ground-${each}`] ?? greys[each]), [light(greys.ground, noise), light(greys.ground, noise, dark ? "rgb(255 255 255 / 0.08)" : "rgb(0 0 0 / 0.06)")], 4.5);
-            // The page: the wash and half the grain lie over the text and what is under it.
+            // On the page, the wash and half the grain lie over the text.
             const on = (token: "text" | "muted" | "danger" | "ctl") => tokens[`--${token}`] ?? greys[token];
             const accentText = tokens["--accent"] ?? greys.text;
             const css = (rgb: readonly number[], alpha: number) => `rgb(${rgb.map((value) => Math.round(value * 255)).join(" ")} / ${alpha})`;
-            // Where the ground keeps its grey, the cards on it have the page's box and field.
+            // Where the ground stays grey, its cards have the page's box and field.
             if (!tokens["--ground"]) {
               const card = [light(greys.box), light(greys.bg)];
               for (const each of ["text", "muted", "danger"] as const) checkLight(`${name} grey card ${each}`, light(tokens[`--ground-${each}`] ?? on(each)), card, 4.5);

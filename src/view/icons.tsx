@@ -1,4 +1,4 @@
-/** Our own icons, drawn on a 20 grid. Plain markup, because the editor draws some outside React. */
+/** Drawn on a 20 grid. Plain markup, because the editor draws some outside React. */
 const ICONS = {
   doc: '<path d="M5 2.8h6.4L15 6.4v10.8H5zM11.2 3v3.6h3.6"/>',
   sun: '<circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7 6 6M14 14l1.3 1.3M15.3 4.7 14 6M6 14l-1.3 1.3"/>',

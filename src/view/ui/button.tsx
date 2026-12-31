@@ -12,7 +12,6 @@ export const Button = ({ className, variant, ...props }: ComponentProps<"button"
   <button type="button" className={cn(button({ variant }), className)} {...props} />
 );
 
-/** A button that is only an icon. `label` is its name and its tooltip. */
 export const IconButton = ({ icon, label, className, ...props }: ComponentProps<"button"> & { icon: IconName; label: string }) => (
   <button type="button" aria-label={label} title={label} className={cn("ib", className)} {...props}>
     <Icon name={icon} />

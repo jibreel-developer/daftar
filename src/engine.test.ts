@@ -13,7 +13,7 @@ import { PLAIN } from "./theme.ts";
 
 type Client = RpcClient.FromGroup<typeof Api, any>;
 
-/** Two bridge ends joined in memory. Messages cross as JSON text, like on the real bridge. */
+/** Two bridge ends in memory. Messages cross as JSON text, like on the real bridge. */
 const joinedBridges = () => {
   const deliver: Record<string, (message: unknown) => void> = {};
   const end = (own: string, other: string) => ({
@@ -37,12 +37,12 @@ const joinedBridges = () => {
 const clientOn = (bridge: ReturnType<typeof makeBridge>) =>
   Effect.flatMap(Layer.build(clientProtocol(bridge)), (protocol) => Effect.provide(makeClient, protocol));
 
-// Windows does not let anyone move or delete a file that is open, so these cannot happen there.
+// Windows cannot move or delete an open file.
 const testMovable = test.skipIf(process.platform === "win32");
 
 const temp = () => mkdtempSync(join(tmpdir(), "daftar-test-"));
 
-/** Runs one app session: engine and client start, `use` runs, everything closes. */
+/** One app session: starts engine and client, runs `use`, closes everything. */
 const session = <A, E>(
   root: string,
   pick: string | null,
@@ -84,7 +84,6 @@ const open = (client: Client) => client.chooseFolder({ unsaved: null });
 const initial = { theme: "system", sidebarWidth: 260, sidebarOpen: true } as const;
 const grey = { look: PLAIN, accent: "graphite" } as const;
 
-/** A fresh notebook with its one page, inside a running session. */
 const withNotebook = <A, E>(
   use: (client: Client, folder: string, first: Page) => Effect.Effect<A, E, Scope.Scope>,
   host: Partial<Host> = {},
@@ -110,7 +109,7 @@ const outline = (pages: readonly Page[], parent: string | null = null): string =
 
 const readSchemaOf = (pages: readonly Page[], id: string) => readSchema(pageById(pages, id)?.schema) as DatabaseSchema;
 
-/** Adds pages from [title, parent title] pairs and returns their ids by title. */
+/** Adds pages from [title, parent title] pairs; returns their ids by title. */
 const addPages = (client: Client, folder: string, pages: Array<[title: string, parent?: string]>) =>
   Effect.gen(function* () {
     const ids: Record<string, string> = {};
@@ -166,7 +165,7 @@ test("a proof notebook becomes a page with its text intact", async () => {
     const root = temp();
     const folder = join(root, "notebook");
     proofNotebook(folder, old);
-    for (let run = 0; run < 2; run++) // The second time there is nothing left to migrate.
+    for (let run = 0; run < 2; run++) // The second run has nothing to migrate.
       await session(root, folder, (client) =>
         Effect.gen(function* () {
           const { pages } = (yield* open(client))!;
@@ -202,7 +201,7 @@ test("a missing notebook shows the picker and is not recreated", async () => {
   rmSync(folder, { recursive: true });
 
   const state = await session(root, null, (client) =>
-    // Changing a setting meanwhile must not make it forget the folder.
+    // Changing a setting meanwhile must not drop the folder.
     Effect.tap(client.load(), () => client.saveSettings({ ...initial, theme: "dark" })),
   );
   expect(state.folder).toBeNull();
@@ -247,14 +246,14 @@ test("settings are remembered, and old or damaged files still work", async () =>
   const state = await session(root, null, (client) => client.load());
   expect([state.folder, state.settings, state.lastPage]).toEqual([folder, { ...settings, theme: "light" }, "y"]);
 
-  // The panel's own width can be taken away again, also on disk.
+  // The panel's own width can be removed again, also on disk.
   await session(root, null, (client) => client.saveSettings({ ...settings, panelWidth: 340 }));
   expect(JSON.parse(readFileSync(file, "utf8")).panelWidth).toBe(340);
   await session(root, null, (client) => client.saveSettings(settings));
   expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ ...settings, folder, projects: [{ folder, lastPage: "y" }] });
   expect(readFileSync(file, "utf8")).not.toContain("panelWidth");
 
-  // Nor can the page save what would end up in a stylesheet.
+  // Nothing unsafe for a stylesheet can be saved.
   for (const wrong of [{ colours: ["red"] }, { colours: [] }, { colours: Array(4).fill("#000000") }, { strength: 101 }, { grain: Number.NaN }])
     await session(root, null, (client) => client.saveTheme({ folder, theme: { accent: "teal", look: { ...look, ...wrong } } })).then(
       () => expect.unreachable(),
@@ -267,7 +266,7 @@ test("settings are remembered, and old or damaged files still work", async () =>
     const { settings, projects } = await session(root, null, (client) => client.load());
     expect([settings, projects]).toEqual([initial, []]);
   }
-  // What is good in a list is kept, once, and the open project is always in it.
+  // Good entries of a list are kept, once, and the open project is always in it.
   writeFileSync(file, JSON.stringify({ folder, projects: [{ folder: "/a", lastPage: 1 }, { folder: "/b" }, 3, { folder: "/a" }] }));
   expect((await session(root, null, (client) => client.load())).projects.map((each) => [each.folder, each.found])).toEqual([["/a", false], ["/b", false], [folder, true]]);
   rmSync(root, { recursive: true });
@@ -300,7 +299,7 @@ testMovable("saves fail while the notebook is moved away, and work again once it
       renameSync(folder, `${folder}-moved`);
       expect((yield* Effect.flip(save())).message).toContain("moved or replaced");
       renameSync(`${folder}-moved`, folder);
-      yield* save(); // Works again once the folder is back.
+      yield* save();
 
       const [file, away] = [join(folder, "notes.db"), join(folder, "away.db")];
       renameSync(file, away);
@@ -335,7 +334,7 @@ testMovable("a replaced notes.db is never overwritten, and choosing its folder a
         expect(yield* client.openPage({ folder, id })).toBe(note("backup"));
         expect(asked).toEqual([message, message]);
 
-        rmSync(file); // Deleted outright: the folder opens as a new, empty notebook.
+        rmSync(file); // The folder opens as a new, empty notebook.
         const { pages } = (yield* open(client))!;
         expect(pages.map((page) => page.id)).not.toContain(id);
         expect(pages.length).toBe(1);
@@ -379,7 +378,7 @@ test("the trash takes subpages along and gives back exactly those", () =>
       expect((yield* Effect.flip(client.openPage(page("c")))).message).toContain("trash");
       expect((yield* Effect.flip(client.updatePage({ ...page("c"), icon: "sun" }))).message).toContain("trash");
       expect((yield* Effect.flip(client.createPage({ folder, id: crypto.randomUUID(), parent: ids.b! }))).message).toContain("trash");
-      // A last save still lands, and does not bring the page back.
+      // A late save lands, but does not bring the page back.
       yield* client.savePage({ ...page("c"), title: "c", doc: note("late") });
       expect(outline((yield* client.load()).pages)).toBe("z");
 
@@ -592,7 +591,7 @@ test("messages that are not objects are ignored", async () => {
   rmSync(root, { recursive: true });
 });
 
-/** Makes a notes.db with `fill`, then opens it. Returns the error, after checking that the file was not touched. */
+/** Opens a notes.db made by `fill`; returns the error and checks the file was not touched. */
 const refused = async (fill: (db: Database) => void) => {
   const root = temp();
   const folder = join(root, "notebook");
@@ -608,7 +607,7 @@ const refused = async (fill: (db: Database) => void) => {
   return message;
 };
 
-/** A notebook exactly as the first build of this format wrote it. Never change this to make a test pass. */
+/** Exactly as the first build of this format wrote it. Never change it to make a test pass. */
 const FORMAT_1 = `CREATE TABLE page (
       id TEXT PRIMARY KEY,
       parent TEXT REFERENCES page(id),
@@ -679,7 +678,7 @@ test("a notes.db of something else is refused and not touched", async () => {
     await refused((db) => (db.run(FORMAT_1.replace("page(id)", "page(id) ON DELETE CASCADE")), db.run("PRAGMA user_version = 1"))),
   ).toContain(foreign);
 
-  // Refused files in WAL mode stay as they are too.
+  // Refused WAL files stay as they are too.
   expect(await refused((db) => (db.run("PRAGMA journal_mode = WAL"), db.run("CREATE TABLE contacts (name TEXT)")))).toContain(foreign);
   expect(await refused((db) => (db.run("PRAGMA journal_mode = WAL"), db.run("PRAGMA user_version = 99")))).toContain("newer version");
 });
@@ -738,7 +737,7 @@ test("a copy written over notes.db is noticed, never written to, and opens when 
       expect((yield* Effect.flip(client.trashPage({ folder, id }))).message).toContain("overwritten");
       expect(readFileSync(file).equals(readFileSync(backup))).toBe(true);
 
-      expect((yield* open(client))!.pages.length).toBe(1); // What the message says to do.
+      expect((yield* open(client))!.pages.length).toBe(1);
       expect(yield* client.openPage({ folder, id })).toBe(note("backup"));
       for (let i = 0; i < 3; i++) yield* save(`after ${i}`);
       expect(yield* client.openPage({ folder, id })).toBe(note("after 2"));
@@ -764,7 +763,7 @@ test("a copy with equally many changes, or a shorter one, is noticed too", async
       const id = (yield* open(client))!.pages[0]!.id;
       const save = (text: string) => client.savePage({ folder, id, title: "", doc: note(text) });
       yield* save("long ".repeat(100_000));
-      yield* cp(join(other, "notes.db"), file); // Reading past its end is a disk error, which makes the engine reopen.
+      yield* cp(join(other, "notes.db"), file); // Reading past its end is a disk error, so the engine reopens.
       for (let i = 0; i < 2; i++) expect((yield* Effect.flip(save("unsaved"))).message).toContain("overwritten");
       expect(readFileSync(file).equals(readFileSync(join(other, "notes.db")))).toBe(true);
     }),
@@ -783,7 +782,7 @@ testMovable("opening the file again after a disk error does not accept a copy wr
       renameSync(file, away);
       yield* Effect.sleep("300 millis");
       yield* Effect.flip(save("unsaved"));
-      renameSync(away, file); // From here on SQLite answers every call with a disk error.
+      renameSync(away, file); // From here SQLite answers every call with a disk error.
       yield* cp(backup, file);
       expect((yield* Effect.flip(save("unsaved"))).message).toContain("overwritten");
       expect(readFileSync(file).equals(readFileSync(backup))).toBe(true);
@@ -805,7 +804,7 @@ testMovable("loading works again after the folder was moved and put back", () =>
       const [file, away] = [join(folder, "notes.db"), join(folder, "away.db")];
       renameSync(file, away);
       yield* Effect.sleep("300 millis");
-      // Only the Mac's own SQLite refuses to read a file that was moved. Others go on with the open one.
+      // Only the Mac's own SQLite refuses to read a moved file.
       if (process.platform === "darwin") yield* Effect.flip(client.load());
       renameSync(away, file);
       expect((yield* client.load()).pages.length).toBe(1);
@@ -821,13 +820,11 @@ test("the page tree handles deep nesting, loops and many pages", () => {
   expect(ancestorsOf(deep, deep.at(-1)!).length).toBe(19_999);
   const trashed = deep.map((page) => (page.id === "5" ? { ...page, deletedAt: 1 } : page));
   expect(trashed.filter((page) => isAlive(trashed, page)).length).toBe(5);
-  expect(performance.now() - started).toBeLessThan(2000); // It was over 10 s.
+  expect(performance.now() - started).toBeLessThan(2000); // It once took over 10 s.
   const loop = [at("a", "b"), at("b", "a")];
   expect(ancestorsOf(loop, loop[0]!).map((page) => page.id)).toEqual(["b"]);
   expect(isAlive(loop, loop[0]!)).toBe(true);
 });
-
-/* ---------- folders of pages ---------- */
 
 test("a folder holds pages, databases and folders, and nothing else holds a folder", () =>
   withNotebook((client, folder, first) =>
@@ -865,9 +862,9 @@ test("a folder holds pages, databases and folders, and nothing else holds a fold
       expect(yield* refused(client.setCell({ folder, id: f, column: name!.id, value: "x" }))).toContain("not a row");
       const linked = { ...readSchemaOf(pages, database), columns: [name!, { id: "l", name: "L", type: "relation" as const, target: f, back: null }] };
       expect(yield* refused(client.setSchema({ folder, id: database, schema: linked }))).toContain("this page is not one");
-      expect((yield* client.load()).pages).toEqual(pages); // None of that changed anything.
+      expect((yield* client.load()).pages).toEqual(pages);
 
-      expect((yield* client.search({ folder, query: "f" })).map((hit) => hit.id).sort()).toEqual([first.id, ids.b!, ids.a!].sort()); // "text of", not the folder F. In any order: they may have been saved in the same millisecond.
+      expect((yield* client.search({ folder, query: "f" })).map((hit) => hit.id).sort()).toEqual([first.id, ids.b!, ids.a!].sort()); // "text of", not the folder F. Any order: they may be saved in the same millisecond.
       expect(outline(yield* client.movePage({ folder, id: g, parent: null, before: f }))).toBe("first G(D) F(a(b))");
     }),
   ));
@@ -893,7 +890,7 @@ test("a folder goes to the trash and comes back with all that is in it", () =>
       expect((yield* Effect.flip(client.createPageFolder({ folder, id: crypto.randomUUID(), parent: ids.G! }))).message).toContain("trash");
       expect(outline(yield* client.restorePage(page("F")))).toBe("F(G(H(c)) a(b))");
 
-      // A folder and a page whose place is no longer there come back at the top.
+      // A folder and a page whose parent is gone come back at the top.
       yield* client.trashPage(page("H"));
       yield* client.trashPage(page("b"));
       yield* client.trashPage(page("F"));
@@ -905,11 +902,9 @@ test("a folder goes to the trash and comes back with all that is in it", () =>
     }),
   ));
 
-/* ---------- projects ---------- */
-
 const blue = { look: { mode: "dark", colours: ["#0090ff"], strength: 50, grain: 10 }, accent: "blue" } as const;
 const jsonIn = (folder: string) => JSON.parse(readFileSync(join(folder, "daftar.json"), "utf8"));
-/** Runs with two notebooks, "one" and "two", in the list, and "two" open. */
+/** Runs with notebooks "one" and "two" in the list, and "two" open. */
 const withTwo = async <A, E>(use: (client: Client, one: string, two: string, root: string) => Effect.Effect<A, E, Scope.Scope>, host: Partial<Host> = {}) => {
   const root = realpathSync.native(temp());
   const [one, two] = [join(root, "one"), join(root, "two")];
@@ -958,7 +953,7 @@ test("a project that cannot be opened leaves the open one open and usable", () =
       expect(readFileSync(file).equals(bytes)).toBe(true);
       yield* works;
 
-      rmSync(file); // Never made again by a switch.
+      rmSync(file); // Never recreated by a switch.
       expect((yield* Effect.flip(client.switchProject({ folder: one, unsaved: null }))).message).toContain("not found");
       expect(readdirSync(one)).toEqual([]);
       expect((yield* client.load()).projects.map((each) => each.found)).toEqual([false, true]);
@@ -1096,7 +1091,7 @@ test("the theme of the whole app goes once to the project that was open, and to 
   const file = join(root, "support", "settings.json");
   const old = JSON.stringify({ folder, lastPage: "x", ...initial, ...blue });
 
-  // It cannot be written at first: then it shows all the same, and waits.
+  // Not writable at first: it still shows, and waits.
   writeFileSync(file, old);
   mkdirSync(join(folder, "daftar.json.tmp", "in the way"), { recursive: true });
   for (let run = 0; run < 2; run++) {
@@ -1116,11 +1111,11 @@ test("the theme of the whole app goes once to the project that was open, and to 
   expect(readFileSync(file, "utf8")).not.toContain("#0090ff"); // Handed over.
   expect(existsSync(join(other, "daftar.json"))).toBe(false);
 
-  // Once: the file is the project's own from here on.
+  // Only once: from here the file is the project's own.
   rmSync(join(folder, "daftar.json"));
   expect((await session(root, null, (client) => client.load())).theme).toEqual(grey);
 
-  // What the project has of its own stays.
+  // What the project already has stays.
   writeFileSync(file, old);
   writeFileSync(join(folder, "daftar.json"), JSON.stringify({ accent: "pink" }));
   expect((await session(root, null, (client) => client.load())).theme).toEqual({ ...blue, accent: "pink" });
@@ -1168,7 +1163,7 @@ test("a damaged or strange daftar.json never stops a notebook", () =>
       }
       if (process.platform === "win32") return;
       rmSync(file);
-      yield* Effect.promise(() => Bun.$`mkfifo ${file}`); // Reading it would never end.
+      yield* Effect.promise(() => Bun.$`mkfifo ${file}`); // Reading a pipe would never end.
       expect((yield* client.load()).projects[0]).toMatchObject(plain);
       expect((yield* client.updateProject({ folder: one, name: "mine" }))[0]!.name).toBe("mine");
     }),
@@ -1237,7 +1232,7 @@ test("a daftar.json that cannot be used is kept aside when it is replaced", () =
       mkdirSync(join(file, "kept"), { recursive: true });
       yield* client.updateProject({ folder: one, name: "x" });
       expect(existsSync(join(one, "daftar.json.4.bak", "kept"))).toBe(true);
-      // When the new one cannot be written, the old one goes back.
+      // If the new file cannot be written, the old one goes back.
       writeFileSync(file, "{");
       mkdirSync(join(one, "daftar.json.tmp", "in the way"), { recursive: true });
       yield* Effect.flip(client.updateProject({ folder: one, name: "y" }));
@@ -1316,7 +1311,7 @@ test("a settings.json that cannot be read is kept, and the user is told", async 
     expect(readFileSync(join(support, copy), "utf8")).toBe(text);
     expect((await session(root, null, (client) => client.load())).notice).toBeNull();
   }
-  // When the new one cannot be written, the old one goes back, and the next start still says so.
+  // If the new file cannot be written, the old one goes back, and the next start still says so.
   writeFileSync(file, "{");
   mkdirSync(join(support, "settings.json.tmp", "in the way"), { recursive: true });
   await session(root, null, (client) => Effect.andThen(Effect.flip(client.saveSettings(initial)), Effect.flip(client.saveSettings(initial))));
@@ -1372,7 +1367,7 @@ test("a save during a switch lands in its own project or is refused", async () =
     for (const saveFirst of [true, false])
       await withTwo((client, one, two) =>
         Effect.gen(function* () {
-          // A copy has the same page ids, so a save that went astray would not be noticed by its id.
+          // A copy has the same page ids, so ids would not reveal a misplaced save.
           copyFileSync(join(two, "notes.db"), join(one, "notes.db"));
           const { id } = (yield* client.load()).pages[0]!;
           const save = client.savePage({ folder: two, id, title: "saved", doc }).pipe(Effect.match({ onSuccess: () => "saved", onFailure: () => "refused" }));

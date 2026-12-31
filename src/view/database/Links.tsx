@@ -17,11 +17,11 @@ type Cell = {
   anchor: HTMLElement;
 };
 type Request = Omit<Cell, "anchor"> & {
-  /** Where the cell was. The picker stays there: a tick can move the cell in a sorted table, or take it away. */
+  /** Where the cell was. The picker stays there: a tick can move the cell or take it away. */
   at: DOMRect;
-  /** The CSS selector of the cell. Never the element itself: a change of its links may make a new one. */
+  /** A CSS selector, never the element: a change of its links may make a new one. */
   cell: string;
-  /** The rows linked at that moment, those in the trash last. They stay first, so ticking moves nothing. */
+  /** Rows linked at opening, those in the trash last. They stay first, so ticking moves nothing. */
   first: readonly string[];
   /** Which opening of a page it belongs to. */
   opened: number | undefined;
@@ -39,13 +39,13 @@ const sideOf = ({ row, database, column }: Omit<Cell, "anchor">) => {
   const [page, side] = [livePage(row), columnOf(getState().pages, database, column)];
   return page && side?.type === "relation" && !side.hidden ? { page, side } : null;
 };
-/** The linked rows, then the linked rows that are in the trash. */
+/** The rows in the trash come last. */
 const rowsLinked = ({ page, side }: NonNullable<ReturnType<typeof sideOf>>) => {
   const { pages } = getState();
   return [...linkedRows(pages, page, side).alive, ...trashedLinks(pages, page, side)];
 };
 
-/** Opens the picker of a link cell under `anchor`, or closes it when it is open there. */
+/** Closes it when it is already open there. */
 export const openLinks = ({ anchor, ...link }: Cell) => {
   const { row, database, column } = link;
   const place = anchor.closest("#db") ? `#db [data-row="${CSS.escape(row)}"]` : anchor.closest("#panel") ? "#panel .props" : "#view .props";
@@ -56,7 +56,7 @@ export const openLinks = ({ anchor, ...link }: Cell) => {
   show({ row, database, column, cell, at: anchor.getBoundingClientRect(), first: rowsLinked(found).map((page) => page.id), opened: getState().open?.opened });
 };
 
-/** A search or a filter hides the row once its matching link is gone. The search field, a cell or "Clear filters" is then the nearest place left. */
+/** A search or filter can hide the row once its link is gone; then the nearest place left. */
 const focusBack = ({ cell }: Request, options?: FocusOptions) =>
   (document.querySelector<HTMLElement>(cell) ?? document.querySelector<HTMLElement>("#db-q, #db :is(td, .nil) :is(input, button)"))?.focus(options);
 
@@ -69,14 +69,13 @@ export function LinkPicker() {
   return current && <Picker key={current.cell} current={current} />;
 }
 
-/** At most this many rows are listed. */
 const LISTED = 50;
 
 function Picker({ current }: { current: Request }) {
   const pages = useStore((state) => state.pages);
   const opened = useStore((state) => state.open?.opened);
   const [typed, setTyped] = useState("");
-  /** The row last chosen with Enter in the search field. The focus is not on its box, so the change is said. */
+  /** Last row chosen with Enter in the search field. The focus is not on its box, so the change is said. */
   const [said, setSaid] = useState<string | null>(null);
   const [anchor] = useState(() => ({ getBoundingClientRect: () => current.at }));
   const list = useRef<HTMLUListElement>(null);
@@ -99,8 +98,7 @@ function Picker({ current }: { current: Request }) {
     cell?.setAttribute("aria-expanded", "true");
     return () => cell?.removeAttribute("aria-expanded");
   });
-  // The picker stands still, so once the table moves under it nobody can see whose links these are.
-  // Opening it, or a tick that moves or hides rows, may scroll the table too: that shows within two frames, and does not count.
+  // Closes when the table moves under it. Scrolling from opening or a tick, within two frames, does not count.
   const settling = useRef(true);
   useLayoutEffect(() => {
     settling.current = true;
@@ -171,7 +169,7 @@ function Picker({ current }: { current: Request }) {
       stops[(Math.max(now, 0) + by + stops.length) % stops.length]!.focus();
     } else if (event.key === "Enter") {
       if (at instanceof HTMLButtonElement && !event.repeat) return;
-      // Held down since the cell, Enter must not change a link. Nor does it take the first row before anything is typed.
+      // A held Enter must not change a link. Nor does it take the first row before anything is typed.
       if (!event.repeat && at !== field) at.click();
       else if (!event.repeat && query) {
         const first = list.current!.querySelector<HTMLInputElement>("li:first-child input");

@@ -37,7 +37,7 @@ test("a new database has Name, Status and Date and one row, and rows stay out of
 
       const row = crypto.randomUUID();
       pages = yield* notes.create(row, DB);
-      expect(rowsOf(pages, DB).at(-1)!.id).toBe(row); // New rows go last.
+      expect(rowsOf(pages, DB).at(-1)!.id).toBe(row);
       expect(propsOf(pages, row)).toEqual({});
       expect(insideOf(pages, top).length).toBe(3);
 
@@ -91,7 +91,7 @@ test("changing a column's type converts every row, and search follows the labels
       yield* notes.setCell(two, date!.id, "2026-01-02");
       expect(yield* hits(notes, "doing")).toEqual([one]);
 
-      // A choice renamed: search finds the new label, never the id.
+      // After a rename, search finds the new label, never the id.
       const renamed = { ...status!, choices: status!.choices!.map((choice, i) => (i === 1 ? { ...choice, label: "Busy" } : choice)) };
       yield* notes.setSchema(DB, { ...schema, columns: [schema.columns[0]!, renamed, date!] });
       expect(yield* hits(notes, "doing")).toEqual([]);
@@ -121,7 +121,7 @@ test("a deleted column keeps its values, so putting it back brings them back", (
       pages = yield* notes.setSchema(DB, schema);
       expect(propsOf(pages, row)).toEqual({ [status.id]: status.choices![2]!.id });
       expect(yield* hits(notes, "done")).toEqual([row]);
-      // Undo of a row's delete is a restore, which keeps its values.
+      // Undoing a row's delete is a restore, which keeps its values.
       yield* notes.trash(row);
       pages = yield* notes.restore(row);
       expect(rowsOf(pages, DB).map((each) => each.id)).toEqual([row]);
@@ -145,7 +145,7 @@ test("a database goes to the trash with its rows; rows deleted before stay delet
       pages = yield* notes.restore(DB);
       expect(rowsOf(pages, DB).map((each) => each.id)).toEqual([kept]);
       expect(yield* hits(notes, "row")).toEqual([kept]);
-      // Deleting the database forever takes every row with it, also the one deleted on its own.
+      // Deleting the database forever also takes the row deleted on its own.
       yield* notes.trash(DB);
       pages = yield* notes.remove(DB);
       expect(pages.some((page) => page.id === kept)).toBe(false);
@@ -186,10 +186,9 @@ test("2,000 rows are listed fast", async () => {
   }
 });
 
-// ── Stage 3: links and formulas ──────────────────────────────────────────────
 const TODAY = "2026-12-23";
 const uuid = () => crypto.randomUUID();
-/** The message of a refused change, after checking that it left every page exactly as it was. */
+/** The message of a refused change; checks that every page stayed as it was. */
 const refusal = (notes: Notebook, work: Effect.Effect<unknown, { message: string }>) =>
   Effect.gen(function* () {
     const before = JSON.stringify(yield* notes.list);
@@ -197,21 +196,18 @@ const refusal = (notes: Notebook, work: Effect.Effect<unknown, { message: string
     expect(JSON.stringify(yield* notes.list)).toBe(before);
     return message;
   });
-/** A formula cell as one value: its text, null when empty, "!…" for an error. */
+/** A formula cell: its text, null when empty, "!…" for an error. */
 const seen = (pages: readonly Page[], row: string, column: string) => {
   const result = resultOf(pages, pages.find((page) => page.id === row)!, { id: column }, TODAY);
   return result.kind === "error" ? `!${result.message}` : result.kind === "empty" ? null : result.kind === "bool" ? result.yes : result.text;
 };
-/** [the linked rows that are there, the ones in the trash], through a column of `database`, own or other side. */
+/** [living linked rows, trashed ones] through a column of `database`, own or other side. */
 const links = (pages: readonly Page[], row: string, database: string, column: string) => {
   const found = linkedRows(pages, pages.find((page) => page.id === row)!, columnOf(pages, database, column)!);
   return [found.alive.map((page) => page.id), found.trashed.map((page) => page.id)];
 };
 
-/**
- * Items (Rate), Customers and Jobs. A job links to one customer (shown there as "Jobs") and one item
- * (hidden there). tea ₹10.50 × 2 = ₹21 and rice ₹60 × 1 = ₹60, both for ravi: ₹81.
- */
+/** A job links to a customer (shown there as "Jobs") and an item (hidden there). ravi: ₹21 + ₹60. */
 const shop = (notes: Notebook) =>
   Effect.gen(function* () {
     const [items, customers, jobs] = [uuid(), uuid(), uuid()];
@@ -241,7 +237,7 @@ const shop = (notes: Notebook) =>
         { id: "broken", name: "Broken", type: "formula", formula: "{paid} +" }, // Stored as it is, though it cannot be read.
       ],
     };
-    // Customers first: its formulas name a link that is not there yet, and are stored all the same.
+    // Customers first: formulas naming a link that is not there yet are stored all the same.
     for (const id of [items, customers, jobs]) yield* notes.setSchema(id, { tabs, columns: columns[id]! });
     const [tea, ravi, job] = [items, customers, jobs].map((id) => rowsOf(pages, id)[0]!.id) as [string, string, string];
     const [rice, job2] = [uuid(), uuid()];
@@ -272,12 +268,12 @@ test("setLink adds or removes one link and leaves the rest of the list alone", (
       expect(seen(pages, job, "broken")).toBe("!The formula stops too early");
       expect(yield* hits(notes, ravi)).toEqual([]); // Links are ids, and no search text.
 
-      // Twice, or taking away one that is not there: nothing is written, not even the time.
+      // No change means nothing is written, not even the time.
       const same = JSON.stringify(pages);
       expect(JSON.stringify(yield* notes.setLink(job, "item", tea, true))).toBe(same);
       expect(JSON.stringify(yield* notes.setLink(job, "item", rice, false))).toBe(same);
 
-      // A second link is added after the first; one in the trash stays in the list through later edits.
+      // A new link goes last; a trashed one stays through later edits.
       yield* notes.setLink(job, "item", rice, true);
       pages = yield* notes.trash(rice);
       expect(links(pages, job, jobs, "item")).toEqual([[tea], [rice]]);
@@ -288,14 +284,13 @@ test("setLink adds or removes one link and leaves the rest of the list alone", (
       expect(propsOf(pages, job).item).toEqual([tea, rice, dal]);
       pages = yield* notes.setLink(job, "item", tea, false);
       expect(propsOf(pages, job).item).toEqual([rice, dal]);
-      // The picker offers Remove for a link to a row in the trash, and for one that is gone for good.
+      // A link to a trashed row, or one gone for good, can be removed.
       pages = yield* notes.setLink(job, "item", rice, false);
       expect(propsOf(pages, job).item).toEqual([dal]);
       yield* notes.remove(rice);
       pages = yield* notes.setLink(job2, "item", rice, false);
       expect(propsOf(pages, job2)).toEqual({ qty: 1, customer: [ravi] }); // An empty list leaves no key behind.
 
-      // What is refused, each time with nothing changed.
       expect(yield* refusal(notes, notes.setLink(job, "customer", tea, true))).toContain("not in the database that Customer links to");
       expect(yield* refusal(notes, notes.setLink(job, "customer", jobs, true))).toContain("not in the database");
       expect(yield* refusal(notes, notes.setLink(job, "customer", uuid(), true))).toContain("no longer exists");
@@ -308,7 +303,7 @@ test("setLink adds or removes one link and leaves the rest of the list alone", (
       expect(yield* refusal(notes, notes.setCell(job, "amount", 5))).toContain("Amount is a formula");
       expect(yield* refusal(notes, notes.setCell(job, "amount", null))).toContain("Amount is a formula");
 
-      // A job in the trash: no new link, but its link can still be removed from the customer's side.
+      // A trashed job takes no new link, but its link can be removed from the customer's side.
       yield* notes.trash(job);
       expect(yield* refusal(notes, notes.setLink(job, "item", tea, true))).toContain("in the trash");
       pages = yield* notes.setLink(job, "customer", ravi, false);
@@ -326,7 +321,7 @@ test("setSchema refuses every change that would lose links or blank a formula, a
       const { pages, items, customers, jobs, job, job2 } = yield* shop(notes);
       const top = pages.find((page) => page.schema == null && page.props == null)!.id;
       const schema = schemaOf(pages, jobs);
-      /** The Jobs columns with one of them changed, left out (null) or added. */
+      /** The Jobs columns with one changed, left out (null) or added. */
       const change = (id: string, next: Partial<Column> | null, from = schema) => ({
         ...from,
         columns: from.columns.flatMap((column) => (column.id !== id ? [column] : next ? [{ ...column, ...next } as Column] : [])),
@@ -335,7 +330,7 @@ test("setSchema refuses every change that would lose links or blank a formula, a
       const formula = { type: "formula", formula: "1" } as const;
       const link = { type: "relation", target: items, back: null } as const;
 
-      // Into a formula or a link only while no row holds a value, rows in the trash included.
+      // Into a formula or a link only while no row, trashed ones included, holds a value.
       expect(yield* refused(change("qty", formula))).toContain("Qty has values in 2 rows");
       expect(yield* refused(change("qty", link))).toContain("cannot become a link column");
       yield* notes.trash(job);
@@ -343,32 +338,32 @@ test("setSchema refuses every change that would lose links or blank a formula, a
       expect(yield* refused(change("qty", formula))).toContain("Qty has values in 2 rows");
       yield* notes.restore(job);
       yield* notes.restore(job2);
-      // The same for an id that is not a column now but still has values: only the column itself comes back.
+      // A deleted column's id that still has values: only the column itself comes back.
       const without = change("amount", null, change("qty", null));
       yield* notes.setSchema(jobs, without);
       const back = (column: Column) => ({ ...without, columns: [...without.columns, column] });
       const other = "Qty has values of another kind in 2 rows (rows in the trash count too). Add a new column.";
       expect(yield* refused(back({ id: "qty", name: "Qty", ...formula }))).toContain(other);
       expect(yield* refused(back({ id: "qty", name: "Qty", ...link }))).toContain(other);
-      // Deleting a column and adding one with its id is no way around the refusals: what is stored must be of the new kind.
+      // Reusing a deleted column's id is no way around this: stored values must fit the new kind.
       for (const type of ["text", "url", "date", "select", "multi", "checkbox"] as const) expect(yield* refused(back({ id: "qty", name: "Qty", type }))).toContain(other);
       const dropped = change("customer", null);
       const again = (column: Partial<Column>) => ({ ...dropped, columns: [...dropped.columns, { id: "customer", name: "Customer", ...column } as Column] });
       yield* notes.setSchema(jobs, dropped);
       for (const type of ["text", "number", "select", "checkbox"] as const)
-        expect(yield* refused(again({ type }))).toContain("Customer has values of another kind in 2 rows"); // Links must not become text that setCell then writes over.
+        expect(yield* refused(again({ type }))).toContain("Customer has values of another kind in 2 rows"); // Links must not become text that setCell overwrites.
       expect(yield* refused(again({ type: "multi" }))).toContain("Customer has values of another kind in 2 rows"); // Lists, but of rows.
       expect(yield* refused(again({ type: "relation", target: items, back: null }))).toContain("Customer has values of another kind in 2 rows"); // Another target.
       expect(yield* refused(again(formula))).toContain("Customer has values of another kind in 2 rows");
       expect(propsOf(yield* notes.setSchema(jobs, schema), job).qty).toBe(2);
-      // A column without a value in any row can become a formula, and then stays one.
+      // A column without values can become a formula, and then stays one.
       const spare = { ...schema, columns: [...schema.columns, { id: "spare", name: "Spare", type: "number" } as Column] };
       yield* notes.setSchema(jobs, spare);
       expect(schemaOf(yield* notes.setSchema(jobs, change("spare", formula, spare)), jobs).columns.at(-1)).toMatchObject(formula);
       expect(yield* refused(spare)).toContain("Spare is a formula column, which keeps its type");
       yield* notes.setSchema(jobs, schema);
 
-      // A formula or a link never becomes another type, and a link keeps its database.
+      // A formula or a link never changes type, and a link keeps its database.
       expect(yield* refused(change("amount", { type: "number" }))).toContain("Amount is a formula column, which keeps its type");
       expect(yield* refused(change("amount", link))).toContain("keeps its type");
       expect(yield* refused(change("customer", { type: "text" }))).toContain("Customer is a link column, which keeps its type");
@@ -380,7 +375,7 @@ test("setSchema refuses every change that would lose links or blank a formula, a
       expect(yield* refused(added({ id: "page", name: "Page", type: "relation", target: top, back: null }))).toContain("this page is not one");
       expect(yield* refused(added({ id: "long", name: "Long", type: "formula", formula: `1${" + 1".repeat(500)}` }))).toContain("longer than 2,000 characters");
 
-      // The type of a column that a formula uses, in any database, also one that cannot be read right now.
+      // A column that a formula uses keeps its type, in any database, also an unreadable one.
       const rate = schemaOf(pages, items);
       expect(yield* refused({ ...rate, columns: rate.columns.map((column) => (column.id === "rate" ? { ...column, type: "text" as const } : column)) }, items)).toContain(
         "Rate is used by the formula Amount in Jobs, so its type cannot be changed",
@@ -396,7 +391,7 @@ test("setSchema refuses every change that would lose links or blank a formula, a
       expect(yield* refused(change("paid", { type: "text" }))).toContain("Paid is used by the formula Broken in Jobs");
       yield* notes.trash(customers);
       expect(yield* refused(change("qty", { type: "text" }))).toContain("Qty is used by the formula Amount");
-      // With the formulas that use it deleted in the same save, the type may change.
+      // Deleting the formulas that use it in the same save allows the change.
       const after = yield* notes.setSchema(jobs, change("paid", { type: "text" }, change("broken", null, change("amount", null, change("qty", { type: "text" })))));
       expect(propsOf(after, job).qty).toBe("2");
     }),
@@ -408,13 +403,13 @@ test("what happens to links and formulas when rows and databases are deleted and
       const { items, customers, jobs, tea, rice, ravi, job, job2 } = yield* shop(notes);
       const totals = (pages: readonly Page[]) => [seen(pages, ravi, "total"), seen(pages, ravi, "count")];
 
-      // A column renamed: the formula shows the new name, nothing else changes.
+      // A renamed column shows its new name in the formula; nothing else changes.
       const rate = schemaOf(yield* notes.list, items);
       let pages = yield* notes.setSchema(items, { ...rate, columns: rate.columns.map((column) => (column.id === "rate" ? { ...column, name: "Price" } : column)) });
       expect(toNames(pages, jobs, "{qty} * {item}.{rate}")).toBe("[Qty] * [Item].[Price]");
       expect(totals(pages)).toEqual(["₹81", "2"]);
 
-      // A linked row to the trash: its name goes, what pulls from it says so, restore heals.
+      // A linked row trashed: its name goes, formulas report it, restore heals.
       pages = yield* notes.trash(rice);
       expect(links(pages, job2, jobs, "item")).toEqual([[], [rice]]);
       expect(seen(pages, job2, "amount")).toBe("!Linked row is in the trash");
@@ -422,26 +417,26 @@ test("what happens to links and formulas when rows and databases are deleted and
       pages = yield* notes.restore(rice);
       expect([links(pages, job2, jobs, "item"), totals(pages)]).toEqual([[[rice], []], ["₹81", "2"]]);
 
-      // A job to the trash drops out of its customer's total and count.
+      // A trashed job drops out of its customer's total and count.
       pages = yield* notes.trash(job2);
       expect([links(pages, ravi, customers, "customer"), totals(pages)]).toEqual([[[job], []], ["₹21", "1"]]);
       pages = yield* notes.restore(job2);
       expect([links(pages, ravi, customers, "customer"), totals(pages)]).toEqual([[[job, job2], []], ["₹81", "2"]]);
 
-      // The whole target database to the trash: links hidden, formulas say so, restore heals both.
+      // Whole target database trashed: links hide, formulas report it, restore heals both.
       pages = yield* notes.trash(customers);
       expect(links(pages, job, jobs, "customer")).toEqual([[], []]);
       expect(seen(pages, job, "who")).toBe("!The linked database is in the trash");
       pages = yield* notes.restore(customers);
       expect([links(pages, job, jobs, "customer"), seen(pages, job, "who"), totals(pages)]).toEqual([[[ravi], []], "ravi", ["₹81", "2"]]);
-      // And from the other side, with Jobs in the trash.
+      // The same from the other side.
       pages = yield* notes.trash(jobs);
       expect(columnsOf(pages, customers).map((column) => column.id)).not.toContain("customer");
       expect(seen(pages, ravi, "total")).toBe("!The linked database is in the trash");
       pages = yield* notes.restore(jobs);
       expect(totals(pages)).toEqual(["₹81", "2"]);
 
-      // A row deleted forever: its id stays but is ignored, the pulled value is empty and counted as empty.
+      // A row deleted forever: its id stays but is ignored, and the pulled value counts as empty.
       yield* notes.trash(rice);
       pages = yield* notes.remove(rice);
       expect(propsOf(pages, job2).item).toEqual([rice]);
@@ -456,12 +451,12 @@ test("what happens to links and formulas when rows and databases are deleted and
       pages = yield* notes.restore(tea);
       expect(pages.find((page) => page.id === tea)!.parent).toBe(items);
 
-      // Before, a restore could move it to the top level. There it is no longer a row.
+      // Older restores could move it to the top level, where it is no longer a row.
       pages = pages.map((page) => (page.id === tea ? { ...page, parent: null } : page));
       expect(propsOf(pages, job).item).toEqual([tea]);
       expect([links(pages, job, jobs, "item"), seen(pages, job, "amount")]).toEqual([[[], []], null]);
 
-      // The target database deleted forever: the link column says so, and can be deleted.
+      // Target database deleted forever: the link column reports it, and can be deleted.
       yield* notes.trash(customers);
       pages = yield* notes.remove(customers);
       expect(seen(pages, job, "who")).toBe("!The linked database was deleted");
@@ -480,7 +475,7 @@ test("a deleted column comes back with Undo, links included, and other schema ed
       const without = (id: string) => ({ ...schema, columns: schema.columns.filter((column) => column.id !== id) });
       const values = [propsOf(made.pages, job), propsOf(made.pages, job2)];
 
-      // Renames, order, tabs, format and the other side's name: every link stays as it is.
+      // Renames (also of the other side), order, tabs and format keep every link.
       const edited = {
         tabs: { ...schema.tabs, table: { ...schema.tabs.table, sort: { column: "qty", desc: true } } },
         columns: [schema.columns[0]!, ...schema.columns.slice(1).reverse().map((column) => ({ ...column, name: `${column.name}!`, ...(column.type === "relation" && { back: column.back ? null : "Sold in" }), ...(column.id === "amount" && { format: "plain" as const }) }))],
@@ -492,13 +487,13 @@ test("a deleted column comes back with Undo, links included, and other schema ed
       expect([seen(pages, job, "amount"), seen(pages, ravi, "total")]).toEqual(["21", "81"]);
       pages = yield* notes.setSchema(jobs, schema);
 
-      // A column a formula uses is deleted: the formula says so. Undo heals it.
+      // A formula's column deleted: the formula reports it, Undo heals it.
       pages = yield* notes.setSchema(jobs, without("qty"));
       expect([seen(pages, job, "amount"), seen(pages, ravi, "total")]).toEqual(["!A column was deleted", "!A column was deleted"]);
       pages = yield* notes.setSchema(jobs, schema);
       expect([seen(pages, job, "amount"), seen(pages, ravi, "total")]).toEqual(["₹21", "₹81"]);
 
-      // A link column deleted: both sides go. Undo brings both back with every link.
+      // A link column deleted: both sides go, Undo brings back both with every link.
       pages = yield* notes.setSchema(jobs, without("customer"));
       expect(columnsOf(pages, jobs).map((column) => column.id)).not.toContain("customer");
       expect(columnsOf(pages, customers).map((column) => column.id)).not.toContain("customer");
@@ -508,7 +503,7 @@ test("a deleted column comes back with Undo, links included, and other schema ed
       expect([links(pages, job, jobs, "customer"), links(pages, ravi, customers, "customer")]).toEqual([[[ravi], []], [[job, job2], []]]);
       expect([seen(pages, ravi, "total"), seen(pages, job, "who")]).toEqual(["₹81", "ravi"]);
 
-      // Undo must also work when the linked database went to the trash meanwhile, or is gone for good.
+      // Undo also works when the linked database was trashed or deleted forever meanwhile.
       yield* notes.setSchema(jobs, without("item"));
       yield* notes.trash(items);
       pages = yield* notes.setSchema(jobs, schema);
@@ -519,7 +514,7 @@ test("a deleted column comes back with Undo, links included, and other schema ed
       expect(propsOf(pages, job).item).toEqual([tea]);
       expect(seen(pages, job, "amount")).toBe("!The linked database was deleted");
 
-      // Undo of every other kind of column, also a Select whose stored choice is no longer among its choices.
+      // Undo of every other column type, also a Select whose stored choice no longer exists.
       const kinds: Column[] = [
         { id: "k-text", name: "T", type: "text" },
         { id: "k-url", name: "U", type: "url" },
@@ -532,7 +527,7 @@ test("a deleted column comes back with Undo, links included, and other schema ed
       yield* notes.setSchema(jobs, wide);
       const typed = { "k-text": "words", "k-url": "example.com", "k-date": "2026-12-20", "k-check": false, "k-select": "two", "k-multi": ["one", "two"] } as const;
       for (const [column, value] of Object.entries(typed)) yield* notes.setCell(job, column, value as string);
-      yield* notes.setSchema(jobs, schema); // All six deleted, their values stay.
+      yield* notes.setSchema(jobs, schema); // All six deleted; their values stay.
       const fewer = { ...wide, columns: wide.columns.map((column) => (column.choices ? { ...column, choices: column.choices.slice(0, 1) } : column)) };
       pages = yield* notes.setSchema(jobs, fewer);
       expect(propsOf(pages, job)).toEqual({ ...values[0], ...typed });
@@ -550,7 +545,7 @@ test("opening changes nothing: a notebook with only the stage 2 columns keeps it
   const hash = () => createHash("sha256").update(readFileSync(file)).digest("hex");
   const [other, row2] = [uuid(), uuid()];
   try {
-    // A notebook as stage 2 wrote it: one column of each of its 8 types, each with a value.
+    // An older notebook: one column of each of its 8 types, each with a value.
     const made = await session((notes) =>
       Effect.gen(function* () {
         const pages = yield* notes.createDatabase(DB, null);
@@ -588,7 +583,7 @@ test("opening changes nothing: a notebook with only the stage 2 columns keeps it
     expect(readdirSync(folder)).toEqual(["notes.db"]); // No backup, no journal left behind.
     expect(propsOf(listed, made.row)).toEqual(made.values);
 
-    // The new columns beside the old ones: every old value reads back the same.
+    // With new columns beside them, every old value reads back the same.
     const { link } = await session((notes) =>
       Effect.gen(function* () {
         yield* notes.createDatabase(other, null);
@@ -604,8 +599,7 @@ test("opening changes nothing: a notebook with only the stage 2 columns keeps it
     );
     expect(readdirSync(folder)).toEqual(["notes.db"]);
 
-    // Straight into the file, as only another program could: a list with a double and an unknown id,
-    // a value that is no list, and a formula longer than is allowed now.
+    // As only another program could write: a double and unknown id, a non-list, a too long formula.
     const db = new Database(file);
     expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(4);
     const stored = (id: string, column: "props" | "schema") => JSON.parse(db.query<Record<string, string>, [string]>(`SELECT ${column} FROM page WHERE id = ?`).get(id)![column]!);
@@ -626,23 +620,23 @@ test("opening changes nothing: a notebook with only the stage 2 columns keeps it
       Effect.gen(function* () {
         let pages = yield* notes.list;
         expect(links(pages, made.row, DB, "link")).toEqual([[r1, r2], []]); // The double counts once, the unknown id not at all.
-        // Removing takes every copy of that one id; the unknown id and the order of the rest stay.
+        // Removing takes every copy of that id; the unknown id and the order stay.
         pages = yield* notes.setLink(made.row, "link", r1, false);
         expect(propsOf(pages, made.row)).toEqual({ ...made.values, link: ["ghost", r2] });
         pages = yield* notes.setLink(made.row, "link", r1, true);
         expect(propsOf(pages, made.row).link).toEqual(["ghost", r2, r1]);
         pages = yield* notes.setLink(made.row, "link", "ghost", false);
         expect(propsOf(pages, made.row).link).toEqual([r2, r1]);
-        // A value that is no list is never written over.
+        // A value that is no list is never overwritten.
         expect(yield* refusal(notes, notes.setLink(row2, "link", r1, true))).toContain("cannot be read");
         expect(yield* refusal(notes, notes.setLink(row2, "link", r1, false))).toContain("cannot be read");
-        // Values this app cannot read at all (a newer format, a cut-off write) are left alone too.
+        // Unreadable values (a newer format, a cut-off write) are left alone too.
         for (const id of Object.keys(unreadable)) {
           expect(yield* refusal(notes, notes.setLink(id, "link", r1, true))).toContain("values cannot be read");
           expect(yield* refusal(notes, notes.setLink(id, "link", "kept", false))).toContain("values cannot be read");
         }
 
-        // The old long formula shows its error and does not block other edits; only changing it is checked.
+        // The long formula shows its error and blocks no other edit; only changing it is checked.
         expect(seen(pages, made.row, "f")).toBe("!Longer than 2,000 characters");
         const rename = (formula: string) => ({ ...made.schema, columns: columns.map((column) => (column.id === "f" ? { ...column, name: "Renamed", formula } : column)) });
         pages = yield* notes.setSchema(DB, rename(long));
@@ -654,7 +648,7 @@ test("opening changes nothing: a notebook with only the stage 2 columns keeps it
         expect(propsOf(pages, row2)).toEqual({ link: "not a list" });
       }),
     );
-    // A linked database made by a newer Daftar shows no rows here, so none is added; one can still be taken away.
+    // A linked database from a newer Daftar shows no rows: links can be removed, not added.
     const newer = new Database(file);
     newer.run("UPDATE page SET schema = '{\"v\":99}' WHERE id = ?", [other]);
     newer.close();
@@ -694,7 +688,7 @@ test("a row whose values cannot be read is never written over, by a cell or by a
       }),
     );
   }
-  // Nobody can say what such a row, here one in the trash, holds in a column, so no column changes its type. As a link or a formula it could never go back.
+  // An unreadable row, also in the trash, blocks type changes: a link or formula could never go back.
   await opened((notes) =>
     Effect.gen(function* () {
       let list = yield* notes.trash(ravi);

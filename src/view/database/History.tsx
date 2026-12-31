@@ -11,7 +11,7 @@ export const lastEdited = (time: number) => {
   if (Date.now() - time < 60_000) return "just now";
   return day(time) === day(Date.now()) ? `today at ${clock(time)}` : day(time);
 };
-/** The same, but an older day has its time too: one day can have many changes. */
+/** With the time for an older day too: one day can have many changes. */
 const changedAt = (time: number) => (day(time) === day(Date.now()) ? lastEdited(time) : `${day(time)} at ${clock(time)}`);
 /** Draws again every minute, so that "just now" does not stay. */
 export const useMinutes = () => {
@@ -32,7 +32,7 @@ const cut = (text: string) => {
   return letters.length <= LONG ? text : `${letters.slice(0, LONG).join("").replace(/\s+\S*$/, "")}…`;
 };
 
-/** A value in the words the row's own fields use, or null when it is missing. */
+/** In the words the row's own fields use. Null when it is missing. */
 const wordsOf = ({ kind, column }: Change, value: Cell): string | null => {
   if (kind === "link") return value === null ? null : String(value) || "Untitled";
   if (column?.type === "checkbox" && (value !== null || kind === "value")) return value === true ? "Checked" : "Unchecked";
@@ -56,7 +56,7 @@ function Value({ change, value, all }: { change: Change; value: Cell; all: boole
   return <span>{all ? words : cut(words)}</span>;
 }
 
-/** What Restore does, for a screen reader, where every button would otherwise have the same name. */
+/** For screen readers: every button would otherwise have the same name. */
 const restoreName = (change: Change, name: string) => {
   const words = (value: Cell) => cut(wordsOf(change, value) ?? "None");
   if (change.kind !== "link") return `Restore ${name} to ${words(change.was)}`;
@@ -100,7 +100,7 @@ function Entry({ change, title, busy, restore }: { change: Change; title: string
           aria-label={restoreName(change, name)}
           aria-disabled={busy || undefined} // Not `disabled`, which would take the focus away.
           onKeyDown={(event) => event.repeat && event.preventDefault()}
-          // The list moves down after the first click of a double click, so the second one would land on another entry.
+          // The list moves down after the first click, so a double click would restore another entry too.
           onClick={(event) => !busy && event.detail < 2 && restore(event.currentTarget)}
         >
           Restore
@@ -110,7 +110,6 @@ function Entry({ change, title, busy, restore }: { change: Change; title: string
   );
 }
 
-/** What changed in the open row, newest first. */
 export function History({ row, database }: { row: Page; database: Page }) {
   const pages = useStore((state) => state.pages);
   const history = useStore((state) => (state.history?.id === row.id ? state.history : null));
@@ -123,7 +122,7 @@ export function History({ row, database }: { row: Page; database: Page }) {
   // Any change of the page list may be one of this row, or of a row it links to.
   useEffect(() => void loadHistory(), [pages]);
   const focusEntry = (at: number) => list.current?.querySelectorAll("li")[at]?.focus();
-  // The button that was pressed is gone: Restore of a restored entry, or Retry. The focus goes to the newest entry.
+  // The pressed button (Restore or Retry) is gone, so the focus goes to the newest entry.
   useLayoutEffect(() => {
     if (!pressed.current || pressed.current.isConnected) return;
     pressed.current = null;

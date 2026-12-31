@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import { type Notebook, openNotebook } from "./notebook.ts";
 import { newSchema, readProps, readSchema, writeProps, writeSchema } from "./pages.ts";
 
-/** A notebook exactly as format 1 wrote it. Never change this to make a test pass. */
+/** Exactly as format 1 wrote it. Never change it to make a test pass. */
 const FORMAT_1 = `CREATE TABLE page (
       id TEXT PRIMARY KEY,
       parent TEXT REFERENCES page(id),
@@ -25,7 +25,7 @@ const FORMAT_1 = `CREATE TABLE page (
 const [A, B] = ["00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"];
 const doc = JSON.stringify({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "पुराना पन्ना" }] }] });
 
-/** A folder with a format 1 notes.db holding pages A and B (inside A). `more` runs before closing. */
+/** A format 1 notes.db with pages A and B (inside A). `more` runs before closing. */
 const format1 = (more?: (db: Database) => void) => {
   const root = mkdtempSync(join(tmpdir(), "daftar-storage-"));
   const folder = join(root, "notebook");
@@ -40,7 +40,7 @@ const format1 = (more?: (db: Database) => void) => {
   db.close();
   return { root, folder, file };
 };
-/** A notebook exactly as format 2 wrote it. Never change this to make a test pass. */
+/** Exactly as format 2 wrote it. Never change it to make a test pass. */
 const FORMAT_2 = `CREATE TABLE page (
       id TEXT PRIMARY KEY,
       parent TEXT REFERENCES page(id),
@@ -59,7 +59,7 @@ const JOBS_SCHEMA = `{"columns":[{"id":"n","name":"Name","type":"title"},{"id":"
 const CUSTOMERS_SCHEMA = `{"columns":[{"id":"n2","name":"Name","type":"title"}],${TABS},"v":1}`;
 const at = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const [JOBS, CUSTOMERS, JOB, RAVI, GONE, PLAIN_PAGE] = [at(1), at(2), at(3), at(4), at(5), at(6)];
-/** A folder with a format 2 notes.db: two databases, linked rows, one of them in the trash, Hindi text, and values nobody can read. */
+/** A format 2 notes.db: two databases, linked rows, one trashed, Hindi text, unreadable values. */
 const format2 = (more?: (db: Database) => void) => {
   const root = mkdtempSync(join(tmpdir(), "daftar-storage-"));
   const folder = join(root, "notebook");
@@ -87,7 +87,6 @@ const everyPage = (file: string) => {
   db.close();
   return pages;
 };
-/** The same pages after the step to format 4. */
 const withKind = (pages: unknown[]) => pages.map((page) => ({ ...(page as object), kind: "page" }));
 const historyOf = (file: string) => {
   const db = new Database(file, { readonly: true });
@@ -96,7 +95,7 @@ const historyOf = (file: string) => {
   return found;
 };
 
-/** Format 1 turned into format 2 by hand, as the upgrade does. */
+/** By hand, as the upgrade does. */
 const toFormat2 = (db: Database) => {
   db.run("ALTER TABLE page ADD COLUMN props TEXT");
   db.run("ALTER TABLE page ADD COLUMN schema TEXT");
@@ -112,19 +111,16 @@ const CHANGE_TABLE = `CREATE TABLE change (
       was TEXT,
       now TEXT)`;
 const CHANGE_INDEX = "CREATE INDEX change_page ON change(page)";
-/** And format 2 into format 3. */
 const toFormat3 = (db: Database, table = CHANGE_TABLE, index = CHANGE_INDEX) => {
   db.run(table);
   db.run(index);
   db.run("PRAGMA user_version = 3");
 };
-/** And format 3 into format 4. */
 const toFormat4 = (db: Database) => {
   db.run("ALTER TABLE page ADD COLUMN kind TEXT NOT NULL DEFAULT 'page'");
   db.run("PRAGMA user_version = 4");
 };
 const STEPS = [toFormat2, toFormat3, toFormat4];
-/** Takes a file of one format to another by hand. */
 const raise = (db: Database, from: number, to: number) => STEPS.slice(from - 1, to - 1).forEach((step) => step(db));
 
 const withOpen = <A>(folder: string, use: (notes: Notebook) => Effect.Effect<A, unknown>) =>
@@ -159,7 +155,7 @@ test("a format 1 notebook is backed up, then upgraded, and keeps working", async
   expect(readFileSync(backup).equals(before)).toBe(true);
   expect(look(backup).version).toBe(1);
 
-  await withOpen(folder, (notes) => notes.list); // Format 4 opens as it is: no second backup.
+  await withOpen(folder, (notes) => notes.list); // No second backup.
   expect(readdirSync(folder).sort()).toEqual(["notes.db", "notes.db.v1.bak"]);
   rmSync(root, { recursive: true });
 });
@@ -190,18 +186,18 @@ test("a backup that does not read back as the same notebook stops the upgrade", 
     }
     expect(copies).toBe(1);
     expect(readFileSync(file).equals(before)).toBe(true);
-    expect(readdirSync(folder)).toEqual(["notes.db"]); // The bad copy is not left there looking like a backup.
+    expect(readdirSync(folder)).toEqual(["notes.db"]); // No bad copy is left looking like a backup.
     rmSync(root, { recursive: true });
   };
   await spoilt((copy) => {
     const bytes = readFileSync(copy);
     writeFileSync(copy, bytes.fill(0, 0, 4096)); // The right size, and not a notebook.
   });
-  // The last bytes are missing, here of a row's long text. SQLite opens that and no check reads so far: only the size shows it.
+  // Cut off at the end: SQLite opens it and no check reads that far, only the size shows it.
   await spoilt((copy) => fs.truncateSync(copy, fs.statSync(copy).size - 100));
 });
 
-// Windows has no read-only folders: chmod does nothing to them there.
+// On Windows chmod cannot make a folder read-only.
 test.skipIf(process.platform === "win32")("when no backup can be made, the notebook is not touched", async () => {
   const { root, folder, file } = format1();
   const before = readFileSync(file);
@@ -226,7 +222,7 @@ test.each([1, 2, 3])("a crash part way through the upgrade leaves format %d, whi
   db.run("PRAGMA cache_spill = 1");
   db.run("BEGIN");
   raise(db, version, 4);
-  // Enough to spill the changed pages into notes.db before the commit, as a big upgrade would.
+  // Enough to spill changed pages into notes.db before the commit, as a big upgrade would.
   for (let i = 0; i < 200; i++)
     db.run("INSERT INTO page VALUES (?, NULL, 0, 'x', 'doc', NULL, 0, ?, '', 1, 1, NULL, NULL, NULL, 'page')", [crypto.randomUUID(), "x".repeat(2000)]);
   for (const end of ["", "-journal"]) copyFileSync(file + end, join(crashed, `notes.db${end}`)); // The power goes out here.
@@ -256,7 +252,7 @@ test("a format 2 notebook is backed up byte for byte, then upgraded with every p
   expect(readFileSync(join(folder, "notes.db.v2.bak")).equals(bytes)).toBe(true);
   expect(readdirSync(folder).sort()).toEqual(["notes.db", "notes.db.v2.bak"]);
 
-  // From here on changes are recorded, and opening it again is not another upgrade.
+  // From here changes are recorded, and reopening is not another upgrade.
   await withOpen(folder, (notes) => notes.setLink(JOB, "l", GONE, false));
   await withOpen(folder, (notes) =>
     Effect.gen(function* () {
@@ -340,7 +336,7 @@ test("format 4 opens, and only the exact shape of formats 1 to 4 is accepted", a
     expect(await refused((db) => (toFormat2(db), toFormat3(db, table, index)))).toContain(foreign);
   for (const wrong of ["time = 'then'", "kind = x'00'", "restored = 'no'", "snapshot = x'00'", "was = x'00'", "now = x'00'"])
     expect(await refused((db) => (toFormat2(db), toFormat3(db), db.run("INSERT INTO change (page, time, kind) VALUES (?, 1, 'notes')", [A]), db.run(`UPDATE change SET ${wrong}`)))).toContain("wrong kind of value");
-  // Format 4: format 3 with the kind of each page, and nothing else.
+  // Format 4 is format 3 with the kind of each page, nothing else.
   expect(await refused((db) => (raise(db, 1, 3), db.run("PRAGMA user_version = 4")))).toContain(foreign);
   expect(await refused((db) => (raise(db, 1, 4), db.run("PRAGMA user_version = 3")))).toContain(foreign);
   expect(await refused((db) => (toFormat2(db), toFormat4(db)))).toContain(foreign);
@@ -446,7 +442,7 @@ const rowsIn = (file: string) => {
   return rows;
 };
 const uuid = (n: number) => `00000000-0000-4000-8000-${`${n}`.padStart(12, "0")}`;
-/** Nested pages, some in the trash, a database with rows, and values this app cannot read. */
+/** Nested pages, some trashed, a database with rows, and unreadable values. */
 const fullFormat2 = () =>
   format1((db) => {
     toFormat2(db);
@@ -479,7 +475,7 @@ test("format 2 becomes format 4 with every id, place, time and byte as it was, a
   rmSync(root, { recursive: true });
 });
 
-/** Format 2 with rows and links, and a history: of every kind, with a gap, one this app cannot read, and the latest entries merged away. */
+/** Format 2 data plus history: every kind, a gap, an unreadable entry, the latest merged away. */
 const format3 = () =>
   format2((db) => {
     toFormat3(db);
@@ -538,7 +534,7 @@ test("an upgrade that fails at any step leaves the file as it was, and works the
         disk.mockRestore();
       }
       expect(failed).toBe(true);
-      // Trying again and again does not fill the disk with the same copy.
+      // Retrying does not fill the disk with copies.
       const again = spyOn(Database.prototype, "query").mockImplementation(function (this: Database, sql: string) {
         if (sql.includes(step) && this.filename.startsWith(root)) throw new Error("the disk is full");
         return query.call(this, sql);
@@ -655,7 +651,7 @@ test("nothing that can be done in the app makes a file that is refused, or a pag
     );
     await withOpen(folder, (notes) =>
       Effect.gen(function* () {
-        // Restoring whatever can be restored, over and over, empties the trash.
+        // Restoring over and over empties the trash.
         for (let left = Infinity; ; ) {
           const trashed = (yield* notes.list).filter((page) => page.deletedAt !== null);
           expect(trashed.length).toBeLessThan(left);

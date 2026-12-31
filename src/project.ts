@@ -6,13 +6,13 @@ import { PAGE_ICONS, type PageIcon } from "./pages.ts";
 import { letters, plainLine } from "./text.ts";
 import { ACCENTS, HEX, MODES, PLAIN } from "./theme.ts";
 
-/** A project is a notebook folder. Its name, icon and colours are in this file, so they travel with it. */
+/** Holds the project's name, icon and colours, so they travel with the folder. */
 const fileIn = (folder: string) => join(folder, "daftar.json");
-/** Far more than it ever needs. The folder may come from someone else. */
+/** In bytes, far more than it needs. The folder may come from someone else. */
 const MOST = 64 * 1024;
 
 type Saved = Record<string, unknown>;
-/** `read` is false when the file could not be read just now, so what is here may not be what is in it. */
+/** `read` is false when the file could not be read, so these values may not be the file's. */
 export type Project = { name: string; icon: PageIcon; found: boolean; read: boolean } & Theme;
 
 export const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T =>
@@ -46,17 +46,17 @@ const parse = (text: string): Saved | null => {
 };
 /** Only a real file: anything else may lead elsewhere, or never end. */
 const fits = (stat: { isFile: () => boolean; size: number } | undefined) => stat?.isFile() === true && stat.size <= MOST;
-/** A link or a pipe put there after `lstat` said it is a file is not followed, nor waited for. Windows has neither flag. */
+/** Never follows a link or waits on a pipe swapped in after `lstat`. Windows has neither flag. */
 const ONLY_HERE = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
-/** `work`, or `otherwise` when it fails or the disk does not answer: a lost network disk can take minutes. */
+/** Gives `otherwise` when `work` fails or is late: a lost network disk can take minutes. */
 export const soon = <A>(work: Promise<A>, otherwise: A, ms = 1000): Promise<A> => {
   let timer: ReturnType<typeof setTimeout>;
   const late = new Promise<A>((resolve) => (timer = setTimeout(resolve, ms, otherwise)));
   return Promise.race([work.catch(() => otherwise), late]).finally(() => clearTimeout(timer));
 };
 
-/** Reads still on their way. A dead disk then holds one of them, not one more each time until no other disk gets a turn. */
+/** Reads still running, shared, so a dead disk holds one of them and not one more each time. */
 const running = new Map<string, Promise<unknown>>();
 const once = <A>(key: string, work: () => Promise<A>): Promise<A> => {
   const known = running.get(key) as Promise<A> | undefined;
@@ -66,15 +66,15 @@ const once = <A>(key: string, work: () => Promise<A>): Promise<A> => {
   return going;
 };
 
-/** Where a folder really is: the same one can be named through a link, or in other capitals. */
+/** The real path: a folder can be named through a link or in other capitals. */
 export const realOf = (folder: string) => soon(once(`real ${folder}`, () => promises.realpath(folder)), folder);
 
-/** Never fails: each part falls back alone. `old` are colours that could not be put in the file yet. */
+/** Never fails: each part falls back alone. `old` are colours not in the file yet. */
 export const readProject = async (folder: string, old?: Theme): Promise<Project> => {
   const file = fileIn(folder);
   const there = once(databaseIn(folder), async () => (await promises.lstat(databaseIn(folder))).isFile());
   const reading = once(file, async () => {
-    await there.catch(() => {}); // First this, so a dead disk holds one read and not two.
+    await there.catch(() => {}); // First this, so a dead disk holds one read, not two.
     const stat = await promises.lstat(file).catch((error) => {
       if (error.code !== "ENOENT") throw error;
     });
@@ -96,7 +96,7 @@ export const readProject = async (folder: string, old?: Theme): Promise<Project>
   };
 };
 
-/** Moves a file that cannot be used to <name>.bak beside it, or <name>.2.bak and so on: an older one is never overwritten. */
+/** Moves a bad file to <name>.bak, or .2.bak and so on: an older one is never overwritten. */
 export const setAside = (file: string) => {
   let aside = `${file}.bak`;
   for (let n = 2; lstatSync(aside, { throwIfNoEntry: false }); n++) aside = `${file}.${n}.bak`;
@@ -139,13 +139,13 @@ const readNow = (file: string) => {
   }
 };
 
-/** Changes parts of the file. What a newer Daftar keeps there stays. Without waiting inside, so no two changes mix. */
+/** Keeps what a newer Daftar stored there. Synchronous, so no two changes mix. */
 export const changeProject = (folder: string, change: (saved: Saved) => Saved) => {
   const file = fileIn(folder);
   const stat = lstatSync(file, { throwIfNoEntry: false });
   // Fails when the file cannot be read just now: writing would lose what is in it.
   const saved = !stat ? {} : fits(stat) ? readNow(file) : null;
-  const text = JSON.stringify(change(saved ?? {})); // Not indented: a file of many levels would grow a thousand times.
+  const text = JSON.stringify(change(saved ?? {})); // Not indented: a deeply nested file would grow a thousand times.
   const aside = saved === null ? setAside(file) : null;
   try {
     replaceFile(file, text);
@@ -156,7 +156,7 @@ export const changeProject = (folder: string, change: (saved: Saved) => Saved) =
   running.delete(file); // A read that began before this has the old text.
 };
 
-/** What the page changed since it was `shown` colours that are not the file's; the rest as in the file. */
+/** Takes from `next` only what changed since `shown`; the rest stays as in the file. */
 export const changedTheme = (file: Theme, shown: Theme, next: Theme): Theme => {
   const pick = <A>(file: A, shown: A, next: A) => (JSON.stringify(shown) === JSON.stringify(next) ? file : next);
   const part = <K extends keyof Look>(key: K) => pick(file.look[key], shown.look[key], next.look[key]);
@@ -166,12 +166,12 @@ export const changedTheme = (file: Theme, shown: Theme, next: Theme): Theme => {
   };
 };
 
-/** A folder name for a project that macOS, Windows and Linux all accept, and that does not hide the folder. */
+/** A folder name that macOS, Windows and Linux all accept, and that is not hidden. */
 export const folderNameOf = (name: string) => {
   const trimmed = (text: string) => text.replace(/^[\s.]+|[\s.]+$/g, "");
   let clean = trimmed(plainLine(name.normalize("NFC").toWellFormed().replace(/[<>:"/\\|?*]+/g, " "), Infinity).replace(/\s+/g, " "));
   let cut = "";
-  // Counted in bytes, as most disks do: a Hindi letter takes three or more.
+  // Cut by bytes, as most disks do: a Hindi letter takes three or more.
   for (const { segment } of letters.segment(clean)) {
     if (Buffer.byteLength(cut + segment) > 120) break;
     cut += segment;

@@ -1,6 +1,5 @@
 name: Release
 
-# Runs only from the Run workflow button: Actions > Release.
 on:
   workflow_dispatch:
     inputs:
@@ -106,7 +105,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Separate job, so nothing else can write to the repository. It needs every build.
+  # Separate job, so nothing else can write to the repository.
   release:
     needs: [version, build]
     if: github.ref == 'refs/heads/main'
@@ -119,7 +118,7 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      # Each build goes out twice: with the version in its name, and under a name that never changes.
+      # Two names each: one with the version, one that never changes.
       - name: Name the files
         env:
           VERSION: ${{ needs.version.outputs.version }}

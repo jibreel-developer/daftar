@@ -13,7 +13,7 @@ const STYLES: Array<{ mark: string; label: string; keys: string; face: ReactNode
   { mark: "highlight", label: "Highlight", keys: "⇧⌘H", face: <Icon name="hi" /> },
 ];
 
-/** The selected text, and the edges of the blocks it starts and ends in, which the bar keeps clear of. */
+/** The selected text and the edges of its blocks, which the bar keeps clear of. */
 const selectedBox = ({ view, state }: Editor) => {
   const { $from, $to, from, to } = state.selection;
   const start = view.coordsAtPos(from, 1);
@@ -29,7 +29,7 @@ const selectedBox = ({ view, state }: Editor) => {
   };
 };
 
-/** Text styles, shown above the selected text. Tab moves into it, Escape back to the text. */
+/** Tab moves into it, Escape back to the text. */
 export function Toolbar({ editor }: { editor: Editor }) {
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const [pressed, setPressed] = useState(false); // Not while the mouse is still selecting.
@@ -71,7 +71,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
     if (!shown || !own) return;
     const { top, bottom, line, lineEnd, middle } = selectedBox(editor);
     own.style.left = `${Math.max(8, Math.min(middle - own.offsetWidth / 2, innerWidth - own.offsetWidth - 8))}px`;
-    // Above the block, or below it when the page has no room above. A block taller than the window: above the line.
+    // Above the block, else below it. For a block taller than the window: above the line.
     const room = (document.getElementById("view")?.getBoundingClientRect().top ?? 0) + 4;
     const fits = (at: number) => at >= room && at + own.offsetHeight <= innerHeight - 4;
     const choice = [top - own.offsetHeight - 4, bottom + 4, line - own.offsetHeight - 6].find(fits);

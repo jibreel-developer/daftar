@@ -105,7 +105,7 @@ test("only one quit dialog at a time", async () => {
 
 test("after keeping a failed save open and editing on, the next quit choice quits at once", async () => {
   const { closing, asked, quits } = setup([false, true]);
-  // The UI as it runs: waits for the wish, says it saw it, fails to save, reports.
+  // As the real UI does: waits for the wish, confirms it, fails to save, reports.
   void (async () => {
     for (;;) {
       await closing.requested();
@@ -118,7 +118,7 @@ test("after keeping a failed save open and editing on, the next quit choice quit
   closing.request(); // Cmd+Q, then "Keep editing".
   await Bun.sleep(10);
   expect(quits()).toBe(0);
-  // One letter typed: its save fails too. Then Cmd+Q again and "Quit without saving".
+  // A new letter fails to save too. Then Cmd+Q again and "Quit without saving".
   closing.request();
   await Bun.sleep(10);
   expect([asked, quits()]).toEqual([["Not saved true", "Not saved true"], 1]);

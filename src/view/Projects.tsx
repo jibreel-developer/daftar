@@ -14,15 +14,14 @@ import { ifLost, isLost } from "./ui/focus.ts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconSubmenu, useAfterMenu } from "./ui/menu.tsx";
 import { Popover, PopoverContent, wentTo } from "./ui/popover.tsx";
 
-/** Two projects may have the same name. Then their folders tell them apart. */
+/** Two projects may have the same name; the folder then tells them apart. */
 export const hasTwin = (projects: readonly Project[], project: Project) => projects.some((each) => each !== project && looks(each.name) === looks(project.name));
 
-/** The strip at the foot of the sidebar: all projects, the open one between its neighbours, a new one. */
 export function Switcher({ width }: { width: number }) {
   const projects = useStore((state) => state.projects);
   const folder = useStore((state) => state.folder);
   const listed = useStore((state) => state.dialog === "projects");
-  // As many as fit between the buttons, with the open one in the middle where it can be. The sizes are in index.css.
+  // As many as fit, with the open one in the middle where possible. The sizes are in index.css.
   const fit = 1 + Math.floor((width - 124) / 24);
   const at = projects.findIndex((each) => each.folder === folder);
   const from = Math.max(0, Math.min(at - Math.floor(fit / 2), projects.length - fit));
@@ -54,10 +53,9 @@ export function Switcher({ width }: { width: number }) {
   );
 }
 
-/** Brings the open project into a list that is too long to show whole, once the list has its height. */
+/** Waits a frame: the list has no height before that. */
 const openRow = (row: HTMLElement | null) => void requestAnimationFrame(() => row?.scrollIntoView({ block: "nearest" }));
 
-/** Every project, to open, rename, or take off the list. */
 export function ProjectList() {
   const projects = useStore((state) => state.projects);
   const folder = useStore((state) => state.folder);
@@ -72,13 +70,13 @@ export function ProjectList() {
   const found = projects.filter((each) => foldQuery(each.name).includes(query));
 
   const open = async (project: Project) => {
-    const failed = switchProject(project.folder, "body"); // The open one too: that calls back another one on its way.
+    const failed = switchProject(project.folder, "body"); // Also for the open one: that cancels a switch still on its way.
     if (project.folder === folder) return set({ dialog: null });
     setProblem(await failed);
-    if (isLost()) field.current?.focus(); // Not opened. Saving took the focus from the field.
+    if (isLost()) field.current?.focus(); // Not opened: saving took the focus from the field.
   };
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (isIme(event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return; // React passes on what happens in a row's menu.
+    if (isIme(event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return; // React also bubbles events from a row's menu.
     const stops = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-stop]")];
     const now = stops.findIndex((each) => each === event.target || each.closest("li")?.contains(event.target as Node));
     const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -175,7 +173,7 @@ function ProjectMenu({ project, open, rename, remove, tell }: MenuProps) {
   const own = useRef<HTMLButtonElement>(null);
   const after = (run: () => void) =>
     void (then.current = () => {
-      own.current?.focus(); // Where a question gives it back to.
+      own.current?.focus(); // A dialog gives the focus back to it.
       run();
     });
   return (
@@ -195,7 +193,7 @@ function ProjectMenu({ project, open, rename, remove, tell }: MenuProps) {
   );
 }
 
-/** Gives the new name when it loses the focus or on Enter, and null on Escape. */
+/** Calls `done` with the new name on blur or Enter, with null on Escape. */
 function NameField({ name, done }: { name: string; done: (name: string | null) => void }) {
   const finished = useRef(false);
   const end = (next: string | null) => {
@@ -239,7 +237,7 @@ export function NewProject() {
     setBusy(true);
     setProblem(await createProject(name, picked));
     setBusy(false);
-    field.current?.focus(); // Only still here when it was not made.
+    field.current?.focus(); // Still here only when it was not made.
   };
   const pick = () =>
     pickProjectParent().then(

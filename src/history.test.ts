@@ -18,7 +18,7 @@ const withNotebook = <A>(use: (notes: Notebook, folder: string) => Effect.Effect
 
 const START = Date.parse("2026-12-29T10:00:00Z");
 let minutes = 0;
-/** Moves the clock on, so the next edit of a title or the notes is an entry of its own, or not. */
+/** Advances the clock; past ten minutes, the next title or notes edit is an entry of its own. */
 const later = (by = 11) => void setSystemTime(START + (minutes += by) * 60_000);
 afterEach(() => {
   minutes = 0;
@@ -29,11 +29,10 @@ const note = (text: string) => JSON.stringify({ type: "doc", content: [{ type: "
 const schemaOf = (pages: readonly Page[], id: string) => readSchema(pageById(pages, id)!.schema) as DatabaseSchema;
 const valueOf = (pages: readonly Page[], id: string, column: string) => readProps(pageById(pages, id)!.props)[column];
 const refusal = (work: Effect.Effect<unknown, { message: string }>) => Effect.map(Effect.flip(work), (failed) => failed.message);
-/** An entry in short: kind, old value, new value, and whether it can be restored. */
 const brief = (entries: readonly Change[]) => entries.map(({ kind, was, now, restorable }) => [kind, was, now, restorable]);
 const choice = (id: string) => ({ id, label: id.toUpperCase(), colour: "grey" as const });
 
-/** Customers, and Jobs with a column of every type that stores something. Ravi and Asha, one job. */
+/** Customers and Jobs, with a column of every type that stores something. */
 const shop = (notes: Notebook) =>
   Effect.gen(function* () {
     later(0);
@@ -65,7 +64,7 @@ const shop = (notes: Notebook) =>
     return { pages, customers, jobs, ravi, asha, job, schema, as, without };
   });
 
-/** What every row shows, as words, so a value that only changed its form (5 to "5") is no difference. Links are the other rows' ids. */
+/** Every row's values as words, so 5 turning into "5" is no difference. Links are row ids. */
 const shown = (pages: readonly Page[]) => {
   const cells = new Map<string, string[]>();
   for (const row of pages) {
@@ -92,7 +91,7 @@ test("every way to write a row leaves an entry for each difference, and none wit
           Effect.forEach(pages.filter((page) => page.kind === "page"), (page) => Effect.map(notes.history(page.id), (found) => found.map((entry) => ({ page: page.id, entry })))),
           (all) => new Map(all.flat().map((each) => [each.entry.id, each])),
         );
-      /** Runs one operation and holds what changed on screen against the entries it added. Returns how many there were. */
+      /** Runs one operation, checks its entries against what changed on screen, returns their count. */
       const step = <K extends keyof Notebook & string>(name: K, ...args: Notebook[K] extends (...args: infer A) => unknown ? A : never) =>
         Effect.gen(function* () {
           later(); // So that no title is merged.
@@ -106,7 +105,7 @@ test("every way to write a row leaves an entry for each difference, and none wit
           const expected: string[] = [];
           for (const [cell, words] of old) {
             const next = now.get(cell);
-            if (!next) continue; // The row or the column is gone. That is no edit of the row.
+            if (!next) continue; // The row or column is gone: not an edit of the row.
             const [row, column] = cell.split(" ") as [string, string];
             const isLink = pageById(before, words[0] ?? next[0] ?? null) !== undefined;
             const here = isLink ? words.filter((id) => pageById(after, id)) : words; // Nor is a linked row that is gone.
@@ -142,7 +141,7 @@ test("every way to write a row leaves an entry for each difference, and none wit
         expect(yield* step("setCell", job, column, null)).toBe(0);
         expect(yield* step("setCell", job, column, one)).toBe(1);
       }
-      expect(yield* step("setCell", job, "check", false)).toBe(0); // It was not ticked before either.
+      expect(yield* step("setCell", job, "check", false)).toBe(0); // Already unticked.
       expect(yield* step("setCell", job, "check", true)).toBe(1);
       expect(yield* step("setCell", job, "check", false)).toBe(1);
       expect(yield* step("setCell", job, "check", true)).toBe(1);
@@ -171,7 +170,7 @@ test("every way to write a row leaves an entry for each difference, and none wit
       expect(yield* step("setSchema", jobs, as("check", { type: "text" }))).toBe(1);
 
       expect(yield* step("trash", asha)).toBe(0);
-      expect(yield* step("save", asha, "Asha K", EMPTY_DOC)).toBe(1); // The last words typed before deleting.
+      expect(yield* step("save", asha, "Asha K", EMPTY_DOC)).toBe(1);
       expect(yield* step("restore", asha)).toBe(0);
       const page = uuid();
       yield* step("create", page, null);
@@ -180,7 +179,6 @@ test("every way to write a row leaves an entry for each difference, and none wit
       expect(yield* step("createFolder", folder, null)).toBe(0);
       expect(yield* step("createFolder", outer, null)).toBe(0);
       expect(yield* step("update", folder, { title: "A folder" })).toBe(0);
-      // With a database in it, whose row has a history.
       const row = rowsOf(yield* notes.createDatabase(inside, folder), inside)[0]!.id;
       expect(yield* step("update", row, { title: "In a folder" })).toBe(1);
       expect(yield* step("move", folder, outer, null)).toBe(0);
@@ -194,12 +192,12 @@ test("every way to write a row leaves an entry for each difference, and none wit
       expect(yield* step("update", customers, { title: "People" })).toBe(0);
       yield* step("trash", asha);
       expect(yield* step("remove", asha)).toBe(0);
-      // Her id is still in the list though it no longer shows. Taking that away is one entry, as only one row is left.
+      // Her id is still in the list though it no longer shows, so taking it away is one entry.
       const count = (yield* notes.history(job)).length;
       yield* notes.setLink(job, "customer", asha, false);
       expect(brief(yield* notes.history(job)).slice(0, -count)).toEqual([["link", "", null, false]]);
 
-      // A new way to write has to be added above.
+      // A new write method must be added above.
       const reads = ["folder", "inPlace", "unchanged", "list", "open", "search", "history"];
       expect([...used].sort()).toEqual(Object.keys(notes).filter((name) => !reads.includes(name)).sort());
     }).pipe(Effect.orDie),
@@ -223,7 +221,7 @@ test("titles, and notes, within ten minutes are one entry; a title back at its s
       expect(yield* list).toEqual([["notes", null, null, false], ["title", "Job", "Jab", true], ["title", "", "Job", true]]);
       expect((yield* notes.history(job)).slice(0, 2).map((entry) => entry.time)).toEqual([began, began]);
 
-      later(1); // Ten minutes after the entry began, though only one after the last edit.
+      later(1); // Ten minutes after the entry began, not after the last edit.
       yield* notes.save(job, "Jabal", note("four"));
       expect((yield* list).map(([kind, was, now]) => [kind, was, now])).toEqual([
         ["notes", null, null], ["title", "Jab", "Jabal"], ["notes", null, null], ["title", "Job", "Jab"], ["title", "", "Job"],
@@ -232,7 +230,7 @@ test("titles, and notes, within ten minutes are one entry; a title back at its s
       yield* notes.update(job, { title: "Jab" }); // Back where this entry started.
       expect((yield* list).filter(([kind]) => kind === "title")).toEqual([["title", "Job", "Jab", true], ["title", "", "Job", true]]);
 
-      // The same document in another order of keys is not an edit, and one that could not be read before is.
+      // Key order alone is not an edit; replacing a document that could not be read is.
       later();
       const count = (yield* list).length;
       yield* notes.save(job, "Jab", `{"content":[{"content":[{"text":"four","type":"text"}],"type":"paragraph"}],"type":"doc"}`);
@@ -261,7 +259,7 @@ test("the id of an entry that was merged away is never another entry's", () =>
       yield* notes.setCell(job, "number", 1);
       yield* notes.update(job, { title: "Typo" });
       const stale = (yield* notes.history(job))[0]!.id;
-      yield* notes.update(job, { title: "Job" }); // That entry is gone.
+      yield* notes.update(job, { title: "Job" });
       yield* notes.setCell(job, "number", 2);
       const before = [yield* notes.list, yield* notes.history(job)];
       expect(yield* refusal(notes.restoreChange(job, stale))).toContain("not in the row's history");
@@ -294,9 +292,9 @@ test("a restored title is an entry of its own: never merged into, never merged a
       const { job } = yield* shop(notes);
       yield* notes.update(job, { title: "Wrong" });
       const [wrong] = yield* notes.history(job);
-      yield* notes.restoreChange(job, wrong!.id); // Straight after the edit.
+      yield* notes.restoreChange(job, wrong!.id);
       expect(pageById(yield* notes.list, job)!.title).toBe("Job");
-      yield* notes.update(job, { title: "Next" }); // And another straight after that.
+      yield* notes.update(job, { title: "Next" });
       const entries = yield* notes.history(job);
       expect(brief(entries)).toEqual([["title", "Job", "Next", true], ["title", "Wrong", "Job", true], ["title", "Job", "Wrong", true], ["title", "", "Job", true]]);
       expect(entries.map((entry) => entry.restored)).toEqual([false, true, false, false]);
@@ -319,7 +317,7 @@ test("a restored value goes through the same checks as a typed one, and search f
       expect(yield* notes.search("other")).toEqual([]);
       expect((yield* notes.history(job))[0]).toMatchObject({ was: "other", now: "क्षत्रिय", restored: true });
       expect(yield* refusal(notes.restoreChange(job, entry!.id))).toContain("already has this value");
-      expect(yield* refusal(notes.restoreChange(ravi, entry!.id))).toContain("not in the row's history"); // Another row's entry.
+      expect(yield* refusal(notes.restoreChange(ravi, entry!.id))).toContain("not in the row's history");
       expect(yield* refusal(notes.restoreChange(job, 999))).toContain("not in the row's history");
 
       const can = Effect.map(notes.history(job), (all) => all.find((each) => each.id === entry!.id)!.restorable);
@@ -328,7 +326,7 @@ test("a restored value goes through the same checks as a typed one, and search f
       yield* notes.setSchema(jobs, without("text"));
       expect(yield* can).toBe(false);
       expect(yield* refusal(notes.restoreChange(job, entry!.id))).toContain("column no longer exists");
-      yield* notes.setSchema(jobs, schema); // Undo brings the column back.
+      yield* notes.setSchema(jobs, schema);
       expect(yield* can).toBe(true);
       yield* notes.setSchema(jobs, as("text", { type: "url" }));
       expect(yield* can).toBe(false);
@@ -340,7 +338,7 @@ test("a restored value goes through the same checks as a typed one, and search f
       yield* notes.restore(job);
       yield* notes.restoreChange(job, entry!.id);
 
-      // An entry holds the choices it uses, as they were. Restore asks for the choice as it is now.
+      // An entry keeps its choices as they were; restore asks for the choice as it is now.
       yield* notes.setCell(job, "multi", ["a", "b"]);
       yield* notes.setCell(job, "multi", ["b"]);
       const { id } = (yield* notes.history(job))[0]!;
@@ -363,7 +361,7 @@ test("a link is in the history of both rows and can be restored from either", ()
       expect(yield* top(job)).toMatchObject({ kind: "link", was: null, now: "Ravi", restorable: true, column: { id: "customer", name: "Customer", target: customers } });
       expect(yield* top(ravi)).toMatchObject({ kind: "link", was: null, now: "Job", restorable: true, column: { id: "customer", name: "Jobs", target: jobs } });
 
-      // From the other side: the link goes, and both rows say so.
+      // From the other side: the link goes, and both rows record it.
       const added = yield* top(ravi);
       let pages = yield* notes.restoreChange(ravi, added.id);
       expect(valueOf(pages, job, "customer")).toBeUndefined();
@@ -375,7 +373,7 @@ test("a link is in the history of both rows and can be restored from either", ()
       expect((yield* top(job)).now).toBe("Ravi");
       yield* notes.setLink(job, "customer", ravi, false);
 
-      // Not while the column is deleted, or the other row is in the trash or gone. Trashing a row adds nothing.
+      // Not while the column is deleted, or the other row is trashed or gone. Trashing adds no entry.
       const [here, there] = [yield* top(job), yield* top(ravi)];
       const can = Effect.all([Effect.map(notes.history(job), (all) => all.find((each) => each.id === here.id)!.restorable), Effect.map(notes.history(ravi), (all) => all.find((each) => each.id === there.id)!.restorable)]);
       expect(yield* can).toEqual([true, true]);
@@ -434,7 +432,7 @@ test("a number that reads differently from its text is a loss, commas and zeros 
   withNotebook((notes) =>
     Effect.gen(function* () {
       const { job, jobs, as, schema } = yield* shop(notes);
-      /** The `lost` entry that a value leaves when its column becomes a Number. */
+      /** The `lost` entry a value leaves when its column becomes a Number. */
       const lose = (column: string, value: Cell, from: Partial<Column> = {}) =>
         Effect.gen(function* () {
           yield* notes.setSchema(jobs, as(column, from));
@@ -466,7 +464,7 @@ test("a row that left its database records nothing more, and its links cannot be
       yield* notes.trash(customers);
       expect(yield* refusal(notes.restore(ravi))).toContain("restore its database Untitled first");
       yield* notes.remove(customers);
-      const pages = yield* notes.restore(ravi); // Its database is gone forever, so it becomes a page at the top.
+      const pages = yield* notes.restore(ravi); // Its database is gone, so it becomes a top-level page.
       expect(pageById(pages, ravi)).toMatchObject({ parent: null, props: expect.any(String) });
       const [link] = yield* notes.history(job);
       expect(link).toMatchObject({ kind: "link", now: "Ravi", restorable: false });
@@ -540,7 +538,7 @@ test("very long runs of spaces and zeros take no time", () =>
       const { job, jobs, as } = yield* shop(notes);
       const title = `a${" ".repeat(200_000)}b`;
       const text = `0.${"0".repeat(200_000)}1`;
-      const start = performance.now(); // Under 100 ms. With patterns that try every start it was many seconds.
+      const start = performance.now(); // Patterns that try every start took many seconds here.
       yield* notes.update(job, { title });
       yield* notes.setCell(job, "text", text);
       yield* notes.setSchema(jobs, as("text", { type: "number" }));

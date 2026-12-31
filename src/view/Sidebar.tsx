@@ -65,7 +65,7 @@ export function Sidebar() {
   const width = held ?? sidebarWidth;
   const wantsTheme = useRef(false);
   const context = useRef<HTMLDivElement>(null);
-  // Only once the menu is gone and has given the focus back: the panel would take that for a click elsewhere and close.
+  // After the menu gave the focus back, or the panel would see a click elsewhere and close.
   const openTheme = () => {
     if (wantsTheme.current) setTimeout(() => set({ dialog: "theme" }));
     wantsTheme.current = false;
@@ -74,7 +74,7 @@ export function Sidebar() {
   const editTheme = { icon: "palette", onClick: () => void (wantsTheme.current = true), children: "Edit project theme…" } as const;
   return (
     <>
-      {/* Not around the sidebar: Base UI would take the sidebar's other menus for right-click menus too. */}
+      {/* Not around the sidebar: Base UI would take its other menus for right-click menus too. */}
       <ContextMenu>
         <ContextMenuTrigger ref={context} hidden />
         <ContextMenuContent aria-label="Sidebar" finalFocus={openTheme}>
@@ -87,9 +87,9 @@ export function Sidebar() {
         style={{ width }}
         onContextMenu={(event) => {
           const at = event.target as HTMLElement;
-          if (at.closest("input")) return; // A field keeps the Mac's own menu with Cut, Copy and Paste.
+          if (at.closest("input")) return; // A field keeps the Mac's own menu.
           event.preventDefault();
-          // Not on what has a use of its own, nor in a menu that was opened from here: React passes its events on to the sidebar.
+          // Not on controls, nor from a menu opened here: React bubbles its events to the sidebar.
           if (event.currentTarget.contains(at) && !at.closest("button, .row, .grips")) context.current!.dispatchEvent(new MouseEvent("contextmenu", event.nativeEvent));
         }}
       >
@@ -164,24 +164,24 @@ type GripProps = {
   label: string;
   limits: { min: number; max: number };
   width: number;
-  /** On the left edge of what it makes wider, not on the right one. */
+  /** On the left edge of what it resizes. */
   left?: boolean;
-  /** How wide there is room for now. */
+  /** The largest width there is room for now. */
   room?: () => number;
-  /** Shows a width that is not saved yet. Null: the saved one again. */
+  /** Shows an unsaved width. Null: back to the saved one. */
   hold: (width: number | null) => void;
   /** Saves a width. Null: the normal one. */
   keep: (width: number | null) => void;
 };
-/** The edge of the sidebar, or of an open row's panel. Drag it, use the arrow keys, or double-click for the normal width. */
+/** Drag it, use the arrow keys, or double-click for the normal width. */
 export function Grip({ label, limits, width, left = false, room = () => limits.max, hold, keep }: GripProps) {
   const [held, setHeld] = useState(false);
-  /** The room there was when it got the focus: the box can be narrower than its width says. */
+  /** The room when it got the focus. */
   const [most, setMost] = useState(limits.max);
   const from = useRef<{ x: number; width: number; max: number; to: number } | null>(null);
   const outward = left ? -1 : 1;
   const fit = (next: number, max: number) => Math.round(Math.max(limits.min, Math.min(limits.max, max, next)));
-  /** Of the box it is in: a small window can hold that narrower than the width it was given. */
+  /** The real width: a small window can make the box narrower than its set width. */
   const wide = (grip: HTMLElement) => Math.round(grip.parentElement!.getBoundingClientRect().width);
   const end = (save: boolean) => {
     const now = from.current;
@@ -228,7 +228,7 @@ export function Grip({ label, limits, width, left = false, room = () => limits.m
   );
 }
 
-/** Where a dragged page would land: a line above or below a row, or the row itself. `end` is last at the top level. */
+/** `end`: last at the top level. */
 type Drop = { id: string; where: "above" | "inside" | "below"; end?: boolean };
 
 /** `from` is the project whose pages it showed last. */
@@ -237,7 +237,7 @@ function Tree({ from }: { from: React.RefObject<string | null> }) {
   const expanded = useStore((state) => state.expanded);
   const folded = useStore((state) => state.folded);
   const openId = useStore((state) => state.open?.id);
-  const hereId = useStore((state) => databaseOf(livePage(state.open?.id ?? null))?.id); // A row is open: its database stands for it here.
+  const hereId = useStore((state) => databaseOf(livePage(state.open?.id ?? null))?.id); // An open row shows as its database here.
   const naming = useStore((state) => state.naming);
   const folder = useStore((state) => state.folder);
   const projects = useStore((state) => state.projects);
@@ -246,7 +246,7 @@ function Tree({ from }: { from: React.RefObject<string | null> }) {
   const [focusRow, setFocusRow] = useState<string | null>(null);
   const nav = useRef<HTMLElement>(null);
 
-  // It comes in from the side where its project stands in the list. Not when the sidebar itself is shown again.
+  // Slides in from the side where the project stands in the list, but not when the sidebar is shown again.
   useLayoutEffect(() => {
     const [was, now] = [from.current, folder].map((at) => projects.findIndex((each) => each.folder === at)) as [number, number];
     from.current = folder;
@@ -284,7 +284,6 @@ function Tree({ from }: { from: React.RefObject<string | null> }) {
     event.preventDefault();
   };
 
-  /** Where the dragged page goes: inside what, and in front of what. */
   const placeOf = ({ id, where, end }: Drop): [parent: string | null, before: string | null] => {
     const page = pageById(pages, id)!;
     if (end) return [null, null];
@@ -298,7 +297,7 @@ function Tree({ from }: { from: React.RefObject<string | null> }) {
   const dragOver = (event: React.DragEvent) => {
     if (!dragged) return;
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row^=tree]");
-    // The empty space below the tree is the end of it. Headings and favorites are no place to drop.
+    // The empty space below the tree is its end. Headings and favorites are no place to drop.
     const end = !row && event.clientY > nav.current!.lastElementChild!.getBoundingClientRect().bottom;
     const hole = (event.target as HTMLElement).closest<HTMLElement>("[data-in]"); // The line in an open, empty folder.
     const page = row ? pageById(pages, row.dataset.row!.slice("tree:".length)) : hole ? pageById(pages, hole.dataset.in!) : end ? top.at(-1) : undefined;
@@ -306,7 +305,7 @@ function Tree({ from }: { from: React.RefObject<string | null> }) {
     if (!page || !moving || page.id === dragged) return setDrop(null);
     const box = row?.getBoundingClientRect();
     const part = box ? (event.clientY - box.top) / box.height : 1;
-    // What it cannot go inside has no middle: that is above or below.
+    // No "inside" zone when it cannot go inside.
     const edge = canGoInside(pages, moving, page) ? 0.28 : 0.5;
     const where = hole ? "inside" : part < edge ? "above" : part >= 1 - edge ? "below" : "inside";
     // At the end, the line goes under the last row shown, which may be inside the last page.
@@ -422,7 +421,6 @@ function Tree({ from }: { from: React.RefObject<string | null> }) {
   );
 }
 
-/** The rows of the tree from top to bottom. */
 const visible = (pages: readonly Page[], expanded: ReadonlySet<string>): Page[] => {
   const rows: Page[] = [];
   const next = [...childrenOf(pages, null)].reverse();
@@ -586,7 +584,7 @@ function RenameField({ page, done }: { page: Page; done: () => void }) {
     setRenameEnd(keep);
     return () => {
       setRenameEnd(null);
-      keep(); // Taken away while typing, for example with the sidebar. No blur comes then.
+      keep(); // Unmounted while typing: no blur comes then.
     };
   }, []);
   return (

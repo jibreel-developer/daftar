@@ -4,14 +4,14 @@ import { Icon } from "../icons.tsx";
 import { isIme } from "../ime.ts";
 import { pressInstead } from "./focus.ts";
 
-/** These keys go through the list too. */
+/** With Ctrl, these keys go through the list too. */
 const ALSO: Record<string, string> = { n: "ArrowDown", j: "ArrowDown", p: "ArrowUp", k: "ArrowUp" };
 
 const keys = (event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler: () => void }) => {
   if (isIme(event.nativeEvent)) return;
   const instead = event.ctrlKey ? ALSO[event.key] : undefined;
   if (instead) pressInstead(event, instead);
-  // Base UI takes Enter only by itself.
+  // Base UI takes Enter only without modifiers.
   else if (event.key === "Enter" && (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)) pressInstead(event, "Enter");
   else if (event.key === " ") event.preventBaseUIHandler(); // Always types a space, also as the first letter.
   else if (event.metaKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -23,7 +23,7 @@ const keys = (event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler: (
   }
 };
 
-/** A field with a list that always shows. The caller does the searching: `mode` keeps Base UI from filtering the results again. The first one is chosen until the keys or the mouse choose another. */
+/** The caller searches: `mode` keeps Base UI from filtering the results again. */
 export const Command = ({ value, onValueChange, children }: { value: string; onValueChange: (value: string) => void; children: ReactNode }) => (
   <div className="flex min-h-0 flex-col">
     <Base.Root open inline mode="none" autoHighlight="always" keepHighlight value={value} onValueChange={onValueChange}>
@@ -36,7 +36,7 @@ export const CommandInput = (props: ComponentProps<typeof Base.Input>) => (
     <Icon name="search" />
     <Base.Input
       onKeyDown={keys}
-      onCompositionStart={(event) => event.preventBaseUIHandler()} // It would hold the text back until an input method is done.
+      onCompositionStart={(event) => event.preventBaseUIHandler()} // Else the text is held back until an input method is done.
       {...props}
     />
   </div>

@@ -33,7 +33,7 @@ export function App() {
   const pageTitle = useStore(pageTitleOf);
   useEffect(() => {
     document.title = pageTitle ? `${pageTitle} — Daftar` : "Daftar";
-    const timer = setTimeout(() => sendWindowTitle(pageTitle), 300); // Not one native call per keystroke; the last title wins.
+    const timer = setTimeout(() => sendWindowTitle(pageTitle), 300); // Not one native call per keystroke
     return () => clearTimeout(timer);
   }, [pageTitle]);
 
@@ -83,7 +83,6 @@ export function App() {
   );
 }
 
-/** Gives the page the custom properties of the chosen theme. */
 function useTheme() {
   const { look, accent } = useStore((state) => state.theme);
   const theme = useStore((state) => state.settings.theme);

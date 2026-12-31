@@ -31,7 +31,7 @@ const at = (state: EditorState, text: string) => {
 const turn = (state: EditorState, text: string, type: TextBlock) => {
   const next = state.apply(turnInto(state, at(state, text).pos, type)!);
   next.doc.check();
-  // The cursor must land in the text that was turned.
+  // The cursor must land in the turned text.
   expect(next.selection.$from.parent.textContent).toContain(text.slice(0, 1));
   return show(next.doc);
 };
@@ -93,7 +93,7 @@ test("a block moves past its neighbour and stays put at the edge", () => {
 test("a page the editor cannot show is an error, never blank", () => {
   for (const doc of ["", "{}", '{"type":"doc","content":[]}', '{"type":"doc","content":[{"type":"spreadsheet"}]}'])
     expect(() => parseDoc(doc)).toThrow();
-  // What the proof app could store still opens.
+  // What the early proof app stored still opens.
   const marks = ["bold", "italic", "strike", "underline", "code"].map((type) => ({ ...t(type), marks: [{ type }] }));
   parseDoc(JSON.stringify({ type: "doc", content: [{ type: "heading", attrs: { level: 6 }, content: marks }, { type: "horizontalRule" }] }));
 });
@@ -104,7 +104,7 @@ test("only web and mail addresses become links", () => {
   for (const bad of ["", "hello", "javascript:alert(1)", "file:///etc", "two words.com x"]) expect(webAddress(bad)).toBeNull();
 });
 
-/** What a slash command does on the empty line at `path`, once its own text is gone. */
+/** Runs a slash command on the empty line at `path`, once its own text is gone. */
 const command = (state: EditorState, path: number[], type: TextBlock) => {
   let pos = 0;
   let node = state.doc;
@@ -128,7 +128,7 @@ test("a slash command changes only the line it was typed on", () => {
   expect(command(item, [0, 0, 1], "heading2")).toBe("bulletList[listItem[a heading2[]] listItem[b]]");
   expect(command(page(ul(li("a", quote(p(""))))), [0, 0, 1, 0], "callout")).toBe("bulletList[listItem[a callout[]]]");
   expect(command(page(quote(ul(li("")))), [0, 0, 0, 0], "text")).toBe("blockquote[_]");
-  // The only line of a quote, and the first line of a list item, stand for the block itself, as before.
+  // The only line of a quote, or the first of a list item, stands for the block itself.
   expect(command(page(quote(p(""))), [0, 0], "heading1")).toBe("heading1[]");
   expect(command(page(ul(li("a"), li(""))), [0, 1, 0], "heading1")).toBe("bulletList[listItem[a]] heading1[]");
 });
@@ -189,7 +189,7 @@ test("a link without an address makes a page unreadable, not the app", () => {
   for (const good of ["https://a.b", "page:x", "example.com"]) parseDoc(link({ href: good }));
 });
 
-/** The attributes the editor gives a pasted element, or false when it ignores it. */
+/** The attributes a pasted element gets, or false when it is ignored. */
 const pasted = (tag: string, attributes: Record<string, string>) => {
   const element = { getAttribute: (name: string) => attributes[name] ?? null } as unknown as HTMLElement;
   const rules = [...Object.values(schema.nodes), ...Object.values(schema.marks)].flatMap((type) => type.spec.parseDOM ?? []);
@@ -201,7 +201,7 @@ test("headings stop at level 3, but a smaller one that was saved still opens", (
   expect([1, 2, 3, 4, 5, 6].map((level) => pasted(`h${level}`, {}))).toEqual([1, 2, 3, 3, 3, 3].map((level) => ({ level })));
   expect(pasted("h4", { "data-level": "3" })).toEqual({ level: 3 });
   const heading = makeExtensions().find((each) => each.name === "heading")!;
-  expect(heading.options.levels).toEqual([1, 2, 3]); // What typing "####" and the shortcuts go by.
+  expect(heading.options.levels).toEqual([1, 2, 3]); // Typing "####" and the shortcuts go by this.
   const saved = { type: "doc", content: [{ type: "heading", attrs: { level: 5 }, content: [t("small")] }] };
   expect(parseDoc(JSON.stringify(saved))).toEqual(saved);
 });
@@ -220,7 +220,7 @@ test("a database card keeps only the database and the tab, and adds no search te
   const parsed = parseDoc(doc);
   expect(schema.nodeFromJSON(parsed).toJSON()).toEqual(JSON.parse(doc));
   expect(plainText(doc)).toBe("above\nbelow");
-  // Saved without a tab, it opens on Table; one whose database is gone still opens.
+  // Saved without a tab, it opens on Table. One whose database is gone still opens.
   const bare = schema.nodeFromJSON({ type: "doc", content: [{ type: "databaseLink", attrs: { database: "gone" } }] });
   expect(bare.firstChild!.attrs).toEqual({ database: "gone", tab: "table" });
   const state = page(p("a"));

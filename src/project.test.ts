@@ -38,7 +38,7 @@ test("a disk that does not answer, or fails, holds nothing up", async () => {
 
 const temp = () => fs.mkdtempSync(join(tmpdir(), "daftar-project-"));
 
-// Windows needs special rights to make a link.
+// Making a link needs special rights on Windows.
 test.skipIf(process.platform === "win32")("a link put in the place of daftar.json after it was looked at is not followed", async () => {
   const folder = temp();
   const [file, theirs] = [join(folder, "daftar.json"), join(folder, "theirs.json")];

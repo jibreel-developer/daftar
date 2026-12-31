@@ -5,10 +5,10 @@ import { cn } from "../cn.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { Closing, useLeaving } from "./focus.ts";
 
-/** Back to the button, unless a click elsewhere took the focus. Asked while the menu is still there. */
+/** False when a click elsewhere took the focus. Ask while the menu is still there. */
 export const focusBack = () => !!document.activeElement?.closest("[role=menu]");
 
-/** For an item that leads somewhere: `then.current` runs once the menu has closed, instead of giving the focus back to its button. */
+/** `then.current` runs once the menu has closed, instead of giving the focus back to its button. */
 export const useAfterMenu = () => {
   const then = useRef<(() => void) | null>(null);
   const finalFocus = () => {
@@ -36,7 +36,7 @@ export const DropdownMenu = ({ onOpenChange, ...props }: ComponentProps<typeof M
     </Closing>
   );
 };
-/** The press opens it, so it must not start a drag of the row or card the button is on as well. */
+/** The press must not also start a drag of the row or card the button is on. */
 export const DropdownMenuTrigger = (props: ComponentProps<typeof Menu.Trigger>) => <Menu.Trigger onMouseDown={(event) => event.preventDefault()} {...props} />;
 export const DropdownMenuGroup = Menu.Group;
 export const DropdownMenuRadioGroup = Menu.RadioGroup;
@@ -45,7 +45,7 @@ export const DropdownMenuSub = (props: ComponentProps<typeof Menu.SubmenuRoot>) 
 type ContentProps = Omit<ComponentProps<typeof Menu.Popup>, "className"> &
   Pick<ComponentProps<typeof Menu.Positioner>, "anchor" | "side" | "sideOffset" | "align"> & { className?: string };
 
-/** Base UI would also stop at items that are off. */
+/** Base UI would also stop at disabled items. */
 const keys = (event: KeyboardEvent<HTMLElement> & { preventBaseUIHandler: () => void }) => {
   if (event.metaKey || event.ctrlKey) return event.preventBaseUIHandler(); // A shortcut of the app or the Mac.
   const items = [...event.currentTarget.querySelectorAll<HTMLElement>("[role^=menuitem]:not([data-disabled])")];
@@ -60,7 +60,7 @@ const keys = (event: KeyboardEvent<HTMLElement> & { preventBaseUIHandler: () => 
 };
 
 const Content = ({ className, anchor, side, sideOffset = 4, align = "start", ...props }: ContentProps) => (
-  // A context menu lays a sheet over the page. A click beside the menu goes through it, as with every other menu.
+  // A context menu lays a sheet over the page. This lets a click beside the menu go through it.
   <Menu.Portal className="[&>[data-base-ui-inert]:not([data-side])]:pointer-events-none">
     <Menu.Positioner
       className="z-60"
@@ -85,7 +85,7 @@ export const DropdownMenuSubContent = (props: ContentProps) => <Content side="ri
 
 type ItemProps<Part extends React.ElementType> = ComponentProps<Part> & { icon?: IconName; children: ReactNode };
 
-/** For an item that is off, which typing does not find either. Base UI's own `disabled` swallows every key while the pointer is on the item, ⌘Q and ⌘K too. */
+/** For a disabled item. Base UI's own `disabled` swallows every key under the pointer, ⌘Q and ⌘K too. */
 const OFF = { "aria-disabled": true, "data-disabled": "", label: "", onClick: (event: { preventBaseUIHandler: () => void }) => event.preventBaseUIHandler() };
 
 export const DropdownMenuItem = ({ icon, danger, disabled, children, ...props }: ItemProps<typeof Menu.Item> & { danger?: boolean }) => (
@@ -128,7 +128,6 @@ export const DropdownMenuSubTrigger = ({ icon, children, ...props }: ItemProps<t
   </Menu.SubmenuTrigger>
 );
 
-/** A submenu with icons to choose from. */
 export const IconSubmenu = ({ icon, icons, choose }: { icon: string; icons: Record<string, string>; choose: (icon: string) => void }) => (
   <DropdownMenuSub>
     <DropdownMenuSubTrigger icon="image">Change icon</DropdownMenuSubTrigger>
@@ -144,7 +143,6 @@ export const IconSubmenu = ({ icon, icons, choose }: { icon: string; icons: Reco
   </DropdownMenuSub>
 );
 
-/** Opens where the right mouse button is pressed. Its items are those of the other menus. */
 export const ContextMenu = (props: ComponentProps<typeof Context.Root>) => {
   const root = useRef<Context.Root.Actions>(null);
   return (

@@ -19,10 +19,10 @@ import {
 } from "../ui/menu.tsx";
 import { type Block, blockAt, insertAfter, kindAt, removeBlock, TEXT_BLOCKS, type TextBlock, turnInto } from "./blocks.ts";
 
-/** How far the buttons sit below the top of a block, so they line up with its first line. */
+/** Pixels below the top of a block, so the buttons line up with its first line. */
 const DROP: Record<string, number> = { heading: 26, callout: 12, codeBlock: 8, horizontalRule: 0 };
 
-/** The + and the grip next to the block under the mouse, or next to the cursor when reached by keyboard. */
+/** Next to the block under the mouse, or next to the cursor when reached by keyboard. */
 export function Handle({ editor, area }: { editor: Editor; area: RefObject<HTMLDivElement | null> }) {
   const [block, setBlock] = useState<Block | null>(null);
   const [top, setTop] = useState(0);
@@ -111,7 +111,7 @@ export function Handle({ editor, area }: { editor: Editor; area: RefObject<HTMLD
           aria-label="Block menu"
           finalFocus={() => {
             setTimeout(() => {
-              // The text gets the focus, unless something else took it, such as the search.
+              // Unless something else took the focus, such as the search.
               if (isLost() || document.activeElement?.closest(".gut")) editor.commands.focus(undefined, { scrollIntoView: false });
               setBlock(null);
             });

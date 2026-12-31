@@ -13,12 +13,9 @@ export type Offers = {
   links: readonly { id: string; name: string; texts: readonly string[] }[];
 };
 
-/**
- * What the formula editor offers in a database. By the kind of each column, because trying every text as a
- * formula would build the whole notebook's results again for each. A hidden other side is not offered, but works when typed.
- */
+/** By column kind: trying each text would rebuild all results. A hidden other side works when typed. */
 export const offersOf = (pages: readonly Page[], database: string): Offers => {
-  /** Not a name that two columns share, a hidden one included: the editor would refuse it. The own columns stay, and the refusal says what to rename. */
+  /** False for a name two columns share, a hidden one included: the editor would refuse it. */
   const isClear = (text: string) => "stored" in fromNames(pages, database, text);
   const all = columnsOf(pages, database);
   const columns = all.filter((each) => each.type !== "multi" && each.type !== "relation");

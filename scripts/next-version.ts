@@ -1,6 +1,6 @@
 import pkg from "../package.json";
 
-/** The highest vX.Y.Z tag raised by `bump`, or the package.json version when there is no such tag yet. */
+/** The highest vX.Y.Z tag raised by `bump`, or `first` when there is no such tag yet. */
 export function nextVersion(first: string, tags: string[], bump: string) {
   if (!["patch", "minor", "major"].includes(bump)) throw new Error(`The release type must be patch, minor or major, not "${bump}".`);
   const released = tags.filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag)).map((tag) => tag.slice(1));

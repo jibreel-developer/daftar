@@ -5,7 +5,6 @@ import { openDatabase, VIEWS } from "../database/Database.tsx";
 import { followLink, getState, isDatabase, linkProblem, livePage, set, subscribe, titleOf } from "../store.ts";
 import { Callout, DatabaseLink, linkAddress, makeExtensions, PAGE_LINK, PageLink, TextLink } from "./schema.ts";
 
-/** Opens the page picker for the page link block at `pos`. */
 export const choosePageFor = (editor: Editor, pos: number) => {
   const place = editor.view.nodeDOM(pos);
   if (!(place instanceof HTMLElement)) return;
@@ -72,7 +71,6 @@ const PageLinkView = PageLink.extend({
     },
 });
 
-/** The card for a database: tab icon, the database's current name, the tab. */
 const DatabaseLinkView = DatabaseLink.extend({
   addNodeView:
     () =>

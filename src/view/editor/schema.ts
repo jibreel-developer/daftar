@@ -5,10 +5,10 @@ import Link from "@tiptap/extension-link";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import StarterKit from "@tiptap/starter-kit";
 
-/** A link to a page of this notebook is stored as `page:<id>`, so renaming the page cannot break it. */
+/** Page links are stored as `page:<id>`, so renaming the page cannot break them. */
 export const PAGE_LINK = "page:";
 
-/** A web or mail address from what someone typed, or null. "example.com" becomes https. */
+/** A web or mail address from typed text, or null. "example.com" becomes https. */
 export const webAddress = (typed: string): string | null => {
   const text = typed.trim();
   const full = /^(https?:\/\/|mailto:)\S+$/i.test(text)
@@ -19,7 +19,7 @@ export const webAddress = (typed: string): string | null => {
   return full && URL.canParse(full) ? full : null;
 };
 
-/** A stored or pasted link address in the form that can be opened, or null. */
+/** A stored or pasted address in the form that can be opened, or null. */
 export const linkAddress = (href: unknown): string | null =>
   typeof href !== "string" ? null : href.startsWith(PAGE_LINK) ? href : webAddress(href);
 
@@ -32,7 +32,7 @@ export const Callout = Node.create({
   renderHTML: ({ HTMLAttributes }) => ["div", mergeAttributes(HTMLAttributes, { "data-callout": "" }), 0],
 });
 
-/** A link to a page on its own line. It shows the page's current title. */
+/** A link to a page on its own line. */
 export const PageLink = Node.create({
   name: "pageLink",
   group: "block",
@@ -44,7 +44,7 @@ export const PageLink = Node.create({
   renderHTML: ({ HTMLAttributes }) => ["div", HTMLAttributes],
 });
 
-/** A card that opens a database on one of its tabs. It stores only the database's id and the tab. */
+/** A card that opens a database on one of its tabs. */
 export const DatabaseLink = Node.create({
   name: "databaseLink",
   group: "block",
@@ -64,7 +64,7 @@ const TextLink = Link.extend({ addAttributes: () => ({ href: { default: null, pa
   isAllowedUri: (url) => linkAddress(url) !== null,
 });
 
-/** The smallest heading that can be made. A page saved with smaller ones still opens and keeps them. */
+/** The smallest heading that can be made. Smaller ones in a saved page still open and are kept. */
 const SMALLEST = 3;
 /** The page title is the only h1, so a level 1 heading is an h2, and so on. */
 const PageHeading = Heading.extend({
@@ -79,10 +79,7 @@ const PageHeading = Heading.extend({
   },
 }).configure({ levels: [1, 2, SMALLEST] });
 
-/**
- * Everything a saved page can contain. Only ever add to it: a page with a block that is missing
- * here cannot be opened. `views` replaces a block with a version that also has behaviour.
- */
+/** Only ever add to this: a saved page with a block that is missing here cannot be opened. */
 export const makeExtensions = (
   views: { callout?: typeof Callout; pageLink?: typeof PageLink; databaseLink?: typeof DatabaseLink; link?: typeof TextLink } = {},
 ): Extensions => [

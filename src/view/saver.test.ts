@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { makeSaver, type SaveStatus } from "./saver.ts";
 
-/** A page whose text is `page.text`, saved to `disk`. Set `page.broken` to make saves fail. */
+/** A page saved to `disk`. Set `page.broken` to make saves fail. */
 const setup = (delay = 10) => {
   const page = { text: "", broken: false, slow: 0 };
   const disk: string[] = [];

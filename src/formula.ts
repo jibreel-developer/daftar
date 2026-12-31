@@ -1,27 +1,24 @@
 /**
- * The formula language: read, check, work out. Pure, so the engine and the view share it.
- *
- * A formula is stored with its columns by id, `{id}` and `{link id}.{id}`, and shown with their names,
- * `[Name]` and `[Link].[Name]`. Nothing here runs text as code: it is read by the small parser below.
+ * The formula language, shared by the engine and the view. Formula text is never run as code.
+ * Stored with columns by id, `{id}` and `{link id}.{id}`; shown by name, `[Name]` and `[Link].[Name]`.
  */
 import type { Column, Page } from "./api.ts";
 import { columnOf, columnsOf, databasesOf, isTrashedSide, linkedRows, type Side, targetProblem } from "./links.ts";
 import { fits, pageById, valuesOf } from "./pages.ts";
 
-// ── Exact numbers ────────────────────────────────────────────────────────────
 // Money must not drift: as doubles 1180.10 − 1180 − 0.10 is not 0, so a cleared bill would say Due.
 
-/** A fraction of two whole numbers, `d` above zero. Not always in lowest terms: compare with `compare`, never by its parts. */
+/** `d` is above zero. Not always in lowest terms: use `compare`, never compare the parts. */
 export type Exact = { readonly n: bigint; readonly d: bigint };
 
 const ZERO: Exact = { n: 0n, d: 1n };
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const abs = (n: bigint) => (n < 0n ? -n : n);
 const gcd = (a: bigint, b: bigint) => {
-  // Amounts are small, and plain numbers are many times quicker here than BigInts.
+  // Plain numbers are many times quicker here than BigInts.
   if (a <= SAFE && b <= SAFE) {
     let [x, y] = [Number(a), Number(b)];
-    // Not [x, y] = [y, x % y], for which WebKit makes an array each time: this runs thousands of times on every edit.
+    // Not [x, y] = [y, x % y]: WebKit makes an array each time, and this runs thousands of times per edit.
     while (y) {
       const rest = x % y;
       x = y;
@@ -41,14 +38,14 @@ const exact = (n: bigint, d: bigint): Exact => {
 const tens: bigint[] = [];
 const ten = (places: number) => (tens[places] ??= 10n ** BigInt(places));
 
-/** "12", "0.5", ".5" and "1.5e-7", which is how a double prints, as an exact number. */
+/** Reads "12", "0.5", ".5" and "1.5e-7", which is how a double prints. */
 const fromDecimal = (text: string): Exact => {
   const [, sign = "", whole = "", part = "", power = "0"] = /^(-?)(\d*)\.?(\d*)(?:e([+-]?\d+))?$/.exec(text) ?? [];
   const digits = BigInt(`${whole}${part}` || "0") * (sign ? -1n : 1n);
   const shift = Number(power) - part.length;
   return shift >= 0 ? { n: digits * ten(shift), d: 1n } : exact(digits, ten(-shift));
 };
-/** A stored number as what was typed: its shortest decimal text, so 1180.1 is 11801/10 and not the double's binary value. */
+/** From its shortest decimal text, so 1180.1 is 11801/10 and not the double's binary value. */
 export const exactOf = (value: number): Exact => (Number.isFinite(value) ? fromDecimal(String(value)) : ZERO);
 
 const plus = (a: Exact, b: Exact): Exact => (a.d === b.d ? { n: a.n + b.n, d: a.d } : exact(a.n * b.d + b.n * a.d, a.d * b.d));
@@ -59,7 +56,7 @@ const compare = (a: Exact, b: Exact) => {
   const gap = a.n * b.d - b.n * a.d;
   return gap < 0n ? -1 : gap > 0n ? 1 : 0;
 };
-/** The number without its sign, times 10^places, as a whole number. Halves go away from zero. */
+/** Without its sign, times 10^places, as a whole number. Halves go away from zero. */
 const scaledOf = (value: Exact, places: number) => {
   const scaled = abs(value.n) * ten(places);
   const whole = scaled / value.d;
@@ -71,7 +68,7 @@ const rounded = (value: Exact, places: number): Exact => {
   return exact(value.n < 0n ? -scaled : scaled, ten(places));
 };
 
-/** Added up exactly, empty cells left out. For the table footer and anything else that totals what is shown. */
+/** Added up exactly, empty cells left out. */
 export const total = (values: Iterable<number | Exact | null>): Exact => {
   let sum = ZERO;
   for (const value of values) if (value !== null) sum = plus(sum, typeof value === "number" ? exactOf(value) : value);
@@ -81,14 +78,11 @@ export const total = (values: Iterable<number | Exact | null>): Exact => {
 const indian = (whole: string) => (whole.length <= 3 ? whole : `${whole.slice(0, -3).replace(/\B(?=(\d\d)+$)/g, ",")},${whole.slice(-3)}`);
 /** More decimals than any stored number has, so "all of them". */
 const EVERY = 340;
-/**
- * A number as its column shows it. Rupees: ₹, Indian grouping, every decimal the number has, and −₹50
- * for a negative. Plain: no grouping, ten decimals at most. Formula results come here already rounded.
- */
+/** Rupees: Indian grouping, every decimal, −₹50. Plain: no grouping, ten decimals at most. */
 export const numberText = (value: number | Exact, column: Pick<Column, "format">): string => {
   const number = typeof value === "number" ? exactOf(value) : value;
   const rupees = column.format === "rupees";
-  // Paise need 2 places, not 340 digits: a formula column is thousands of these on every edit.
+  // Paise need 2 places, not 340 digits: this runs thousands of times on every edit.
   const places = number.d === 1n ? 0 : 100n % number.d === 0n ? 2 : rupees ? EVERY : 10;
   const scaled = scaledOf(number, places);
   const digits = scaled.toString().padStart(places + 1, "0");
@@ -98,54 +92,47 @@ export const numberText = (value: number | Exact, column: Pick<Column, "format">
   return `${sign}${rupees ? `₹${indian(whole)}` : whole}${part && `.${part}`}`;
 };
 
-/** What a typed number means; NaN when it is not one. Empty → null. Takes back what `numberText` shows. */
+/** NaN when it is not a number, null when empty. Takes back what `numberText` shows. */
 export const readNumber = (text: string) => {
   const bare = text.replace(/[₹,\s]/g, "").replace("−", "-");
   return bare === "" ? null : Number(bare);
 };
 
-// ── Days ─────────────────────────────────────────────────────────────────────
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-12-20" → "20 Dec 2026". */
 export const dayText = (day: string) => `${+day.slice(8)} ${MONTHS[+day.slice(5, 7) - 1]} ${day.slice(0, 4)}`;
 
 const DAY = 86_400_000;
-/** A day as a count of days, so adding 30 is adding 30. */
+/** A count of days, so adding 30 is adding 30 days. */
 const dayOf = (iso: string) => {
   const date = new Date(0);
-  date.setUTCFullYear(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8)); // Not Date.UTC, which reads years under 100 as 19xx.
+  date.setUTCFullYear(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8)); // Date.UTC reads years under 100 as 19xx.
   return date.getTime() / DAY;
 };
 const isoOf = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
 const [FIRST_DAY, LAST_DAY] = [dayOf("0001-01-01"), dayOf("9999-12-31")];
 
-// ── Reading the text ─────────────────────────────────────────────────────────
 export const MAX_LENGTH = 2000;
 export const MAX_DEPTH = 50;
-/** How many formula columns may feed one another in a row. Each one is a step deeper when a cell is worked out. */
+/** How many formula columns may feed one another in a row. Each one goes deeper on the stack. */
 const MAX_CHAIN = 50;
 const TOO_LONG = "Longer than 2,000 characters";
 const DELETED = "A column was deleted";
 
-/** Thrown inside this file for anything wrong with a formula or a row. It never leaves: every export catches it. */
+/** Anything wrong with a formula or a row. Never leaves this file: every export catches it. */
 class Problem {
   constructor(readonly message: string) {}
 }
 const fail = (message: string): never => {
   throw new Problem(message);
 };
-/**
- * No cell may work for long. A chain of 1,000 multiplications can build numbers of a million digits,
- * so every step of a formula stops at 1,024 bits (about 300 digits): just above the largest number a
- * cell can store, and far past any amount. The test is two comparisons. Stored numbers are read whatever
- * their size; only formulas come through here, so `total`, `exactOf` and `numberText` never throw.
- */
+/** 1,024 bits, just above what a cell can store: chained multiplications must not grow without end. */
 const HUGE = 1n << 1024n;
 const held = (value: Exact): Exact => (value.n > HUGE || value.n < -HUGE || value.d > HUGE ? fail("Too large") : value);
 
 const messageOf = (thrown: unknown, other: string) => (thrown instanceof Problem ? thrown.message : other);
 
-/** `text` is the value: a number's digits, a text without its quotes, a column's id or name, or what is wrong ("bad"). */
+/** `text` is the value: digits, text without quotes, a column's id or name, or what is wrong ("bad"). */
 type Token = { type: "number" | "text" | "ref" | "word" | "sign" | "bad"; text: string; from: number; to: number };
 
 const PATTERNS = [
@@ -155,14 +142,14 @@ const PATTERNS = [
 ] as const;
 
 /**
- * Stored text has its columns as `{id}`, typed text as `[Name]`; the other pair of brackets is refused. Never throws.
- * A Mac may turn " into “ or ” while typing, and which one depends on the caret: a text opened by either ends at any of the three.
+ * Stored text has `{id}`, typed text `[Name]`; the other pair of brackets is refused. Never throws.
+ * A Mac may turn " into “ or ” while typing: a text opened by either ends at any of the three.
  */
 const tokens = (text: string, typed: boolean): Token[] => {
   const [open, close] = typed ? "[]" : "{}";
   const list: Token[] = [];
   let at = 0;
-  /** From just after an opening mark to its end, which is any of `ends`. The end mark written twice is the mark itself. */
+  /** Reads up to any of `ends`. The end mark written twice is the mark itself. */
   const inside = (ends: string) => {
     let found = "";
     for (;;) {
@@ -197,7 +184,7 @@ const tokens = (text: string, typed: boolean): Token[] => {
   return list;
 };
 
-/** The columns in a list of tokens: one alone, or two with a dot, which is a column of the linked rows. */
+/** Two columns with a dot are a column of the linked rows. */
 const pairs = (list: readonly Token[]) => {
   const found: { link: Token | null; column: Token }[] = [];
   for (let i = 0; i < list.length; i++) {
@@ -216,9 +203,9 @@ type Node =
   /** With `link`: the column of the rows linked through it. */
   | { op: "ref"; link: string | null; column: string }
   | { op: "minus"; of: Node }
-  /** `count` percent signs in a row, so "1%%%…" is one step and not a tower. */
+  /** `count` signs in a row, so "1%%%…" is one step and not a tower. */
   | { op: "percent"; of: Node; count: number }
-  // Chains are flat lists, so a long one is a loop and never a deep tree.
+  // Flat lists, so a long chain is a loop and never a deep tree.
   | { op: "add"; parts: { of: Node; minus: boolean }[] }
   | { op: "times"; parts: { of: Node; over: boolean }[] }
   | { op: "join"; parts: Node[] }
@@ -226,7 +213,7 @@ type Node =
   | { op: "call"; name: string; args: Node[] };
 
 export type Ref = { readonly link: string | null; readonly column: string };
-/** A stored formula as read. `refs` are taken from the tokens, so they are there even when the rest cannot be read. */
+/** `refs` come from the tokens, so they are there even when the rest cannot be read. */
 export type Parsed = ({ readonly tree: Node } | { readonly error: string }) & { readonly refs: readonly Ref[] };
 
 const COMPARE = new Set(["=", "!=", "<", ">", "<=", ">="]);
@@ -242,7 +229,6 @@ const read = (stored: string, list: readonly Token[]): Node => {
     const shown = stored.slice(token.from, token.to);
     return fail(token.type === "bad" ? token.text : `${shown.length > 20 ? `${shown.slice(0, 20)}…` : shown} is not expected here`);
   };
-  /** Brackets, a function's values and a minus in front each go one level deeper. */
   const deeper = (inner: () => Node) => {
     if (++depth > MAX_DEPTH) fail(`More than ${MAX_DEPTH} levels deep`);
     const found = inner();
@@ -347,9 +333,9 @@ const read = (stored: string, list: readonly Token[]): Node => {
   return tree;
 };
 
-// Kept by text: a formula is the same in every page list, and every edit brings a new list.
+// Kept by text, as every edit brings a new page list.
 const parsed = new Map<string, Parsed>();
-/** A stored formula as a tree, or why it cannot be read. The same object for the same text. Never throws. */
+/** The same object for the same text. Never throws. */
 export const parse = (stored: string): Parsed => {
   let found = parsed.get(stored);
   if (found) return found;
@@ -365,14 +351,13 @@ export const parse = (stored: string): Parsed => {
   return found;
 };
 
-/** The columns a stored formula names, by id. Braces inside "…" are text, not columns. */
+/** Braces inside "…" are text, not columns. */
 export const refsOf = (stored: string): readonly Ref[] => parse(stored).refs;
 
-// ── Names ────────────────────────────────────────────────────────────────────
 const GONE = "deleted column";
 const nameOf = (column: Pick<Column, "name">) => column.name || "Untitled";
 
-/** A stored formula as the user reads it. Everything but the columns is kept as typed. A column that is gone reads [deleted column]. */
+/** All but the columns is kept as typed. A column that is gone reads [deleted column]. */
 export const toNames = (pages: readonly Page[], database: string, stored: string): string => {
   let shown = "";
   let done = 0;
@@ -388,14 +373,14 @@ export const toNames = (pages: readonly Page[], database: string, stored: string
   return shown + stored.slice(done);
 };
 
-/** The one column with this name, exactly as written. Two with the same name cannot be told apart, so that is refused. */
+/** Matches the name exactly. Two columns with the same name are refused. */
 const named = (pages: readonly Page[], database: string, typed: string): Side => {
   const name = typed.normalize("NFC");
-  // What `toNames` shows for a column that is gone must never save, even if a column is really called that.
+  // What `toNames` shows for a deleted column must never save, even if a column is really called that.
   if (name === GONE) fail(DELETED);
   const found = columnsOf(pages, database).filter((column) => nameOf(column).normalize("NFC") === name);
   if (found.length > 1) {
-    // Without this the user would look for a second column that is nowhere to be seen.
+    // Else the user would look for a second column that cannot be seen.
     const hidden = found.find((column) => column.hidden);
     const seen = found.filter((column) => !column.hidden).length;
     if (!hidden || seen > 1) fail(`Two columns are called ${name}. Rename one.`);
@@ -406,10 +391,7 @@ const named = (pages: readonly Page[], database: string, typed: string): Side =>
   return found[0] ?? fail(`There is no column called ${name}`);
 };
 
-/**
- * What the user typed, as it is stored: each `[Name]` becomes `{id}`. Only the names are settled here;
- * whether the formula works is asked with `checkOf`, on a page list that has it in the schema.
- */
+/** Turns each `[Name]` into `{id}`. Whether the formula works is asked with `checkOf`. */
 export const fromNames = (pages: readonly Page[], database: string, typed: string): { stored: string } | { error: string } => {
   const list = tokens(typed, true);
   const bad = list.find((token) => token.type === "bad");
@@ -433,38 +415,32 @@ export const fromNames = (pages: readonly Page[], database: string, typed: strin
   return stored.length > MAX_LENGTH ? { error: TOO_LONG } : { stored };
 };
 
-// ── Checking a whole column ──────────────────────────────────────────────────
 export type Kind = "number" | "text" | "date" | "bool";
-/**
- * A value while a row is worked out, by its kind: a number is an `Exact`, a text a string ("" when
- * empty), a date a count of days, yes/no a boolean. Null is empty.
- */
+/** A date is a count of days. Null is empty, but an empty text is "". */
 type Value = Exact | string | number | boolean | null;
 /**
- * The totals over linked rows that a cell read, by row + link: which of the linked rows were left out
- * because they were empty, out of how many. Rows, not totals: two totals over the same link that both
- * miss one row have one empty row. Totals without an empty row are kept as well, so that the count is
- * still right after it travels: one empty job under three customers with four jobs each is 1 of 12.
+ * By row + link, the empty rows that totals left out. Rows, not a count: two totals may miss the same one.
+ * Totals without an empty row are kept too, so "1 of 12" is still right in formulas that use this one.
  */
 export type Skipped = ReadonlyMap<string, { readonly link: string; readonly empty: ReadonlySet<string>; readonly linked: number }>;
 const NO_ROWS: ReadonlySet<string> = new Set();
 const NONE_SKIPPED: Skipped = new Map();
-/** Adds a total to what a cell has read so far. A set already there may belong to a kept result, so it is never changed. */
+/** Never changes a set that is already there: it may belong to a kept result. */
 const skip = (at: At, key: string, link: string, empty: ReadonlySet<string>, linked: number) => {
   at.own ??= new Map(at.skipped);
   at.skipped = at.own;
   const known = at.own.get(key)?.empty ?? NO_ROWS;
   at.own.set(key, { link, empty: known.size === 0 ? empty : empty.size === 0 ? known : new Set([...known, ...empty]), linked });
 };
-/** Adds all the totals that another cell read. The first ones are taken as they are, not copied: every row may pull one value that sits above thousands of totals. */
+/** The first map is taken, not copied: every row may pull a value that sits above thousands of totals. */
 const skipAll = (at: At, all: Skipped) => {
   if (at.skipped.size === 0) at.skipped = all;
   else if (at.skipped !== all) for (const [key, { link, empty, linked }] of all) skip(at, key, link, empty, linked);
 };
-/** The row being worked out. `skipped` fills as totals are read, and ends up on the result. `own` is the same map once this row has one that it may change. */
+/** `skipped` ends up on the result. `own` is the same map once this row has one that it may change. */
 type At = { row: Page; today: number; skipped: Skipped; own: Map<string, { readonly link: string; readonly empty: ReadonlySet<string>; readonly linked: number }> | null };
 
-/** A piece of a formula, checked: its kind is known before any row is read. */
+/** A checked piece of a formula: its kind is known before any row is read. */
 type Part = {
   kind: Kind;
   run: (at: At) => Value;
@@ -472,7 +448,7 @@ type Part = {
   column: boolean;
   /** A column in rupees is somewhere inside. */
   rupees: boolean;
-  /** The column's name when this is a column and nothing else. */
+  /** Set only when this is a column and nothing else. */
   name: string | null;
 };
 type Checked = { error: string } | { kind: Kind; format: "plain" | "rupees"; run: Part["run"]; depth: number };
@@ -484,17 +460,13 @@ type Book = {
 
 const WORD: Record<Kind, string> = { number: "a Number", text: "Text", date: "a Date", bool: "Yes/No" };
 const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
-/** "Rate is Text, a Number is needed", or "+ takes a Number, not Text" when the part is not a column. */
 const need = (part: Pick<Part, "kind" | "name">, kind: Kind, by: string) => {
   if (part.kind !== kind) fail(part.name !== null ? `${part.name} is ${WORD[part.kind]}, ${WORD[kind]} is needed` : `${by} takes ${WORD[kind]}, not ${WORD[part.kind]}`);
 };
 const emptyOf = (kind: Kind): Value => (kind === "text" ? "" : null);
 const keyOf = (database: string, column: string) => `${database}\n${column}`;
 
-/**
- * Rule 1 for a number comparison: an empty counts as 0 when the other side is a column with a value.
- * Null when there is no answer: both empty, or the filled side was only typed.
- */
+/** Rule 1: an empty is 0 beside a column with a value. Null: both empty, or the filled side was only typed. */
 const beside = (a: Exact | null, aColumn: boolean, b: Exact | null, bColumn: boolean): [Exact, Exact] | null => {
   if (a !== null && b !== null) return [a, b];
   if (a === null && b === null) return null;
@@ -513,16 +485,15 @@ const byCodePoint = (a: string, b: string) => {
   const at = x.findIndex((each, i) => each !== y[i]);
   return at < 0 ? x.length - y.length : y[at] === undefined ? 1 : x[at]!.codePointAt(0)! - y[at].codePointAt(0)!;
 };
-/** Dictionary order. Texts the dictionary calls equal but that differ are told apart by their characters, so only equal texts are equal. */
+/** Dictionary order, then by characters, so only equal texts are equal. */
 const textOrder = (a: string, b: string) => (a === b ? 0 : collator.compare(a, b) || byCodePoint(a, b));
 const answer = (sign: string, order: number) =>
   sign === "=" ? order === 0 : sign === "!=" ? order !== 0 : sign === "<" ? order < 0 : sign === ">" ? order > 0 : sign === "<=" ? order <= 0 : order >= 0;
 
-/** Turns one formula into something that runs per row, or throws a `Problem` for the whole column. */
+/** Throws a `Problem` for the whole column. */
 const checker = (pages: readonly Page[], book: Book, database: string) => {
   const missing = (base: string, id: string) => fail(isTrashedSide(pages, base, id) ? "The linked database is in the trash" : DELETED);
 
-  /** How a column's value is read from a row of its database. */
   const reader = (base: string, column: Side): Pick<Part, "kind" | "rupees"> & { read: (row: Page, at: At) => Value } => {
     const stored = (row: Page) => valuesOf(row)[column.id];
     switch (column.type) {
@@ -544,7 +515,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
       case "relation":
         return fail(`${nameOf(column)} is a link: use it with a column, sum or count`);
       case "formula": {
-        // Columns are checked in the order they use each other, so this one is done. Its error is this column's too.
+        // Columns are checked in order of use, so this one is done. Its error is this column's too.
         const checked = book.checks.get(keyOf(base, column.id)) ?? fail(DELETED);
         if ("error" in checked) return fail(checked.error);
         const { kind } = checked;
@@ -563,20 +534,20 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
     }
   };
 
-  /** A link column of this database, with its linked database there to be read. */
+  /** Fails when the linked database cannot be read. */
   const linkOf = (id: string): Side => {
     const side = columnOf(pages, database, id) ?? missing(database, id);
     if (side.type !== "relation") fail(`${nameOf(side)} is not a link`);
     const problem = targetProblem(pages, side.target);
     return problem === null ? side : fail(problem);
   };
-  /** `{link}.{column}`: the link, and how the column is read from a linked row. */
+  /** Resolves `{link}.{column}`. */
   const across = (node: Node & { op: "ref" }) => {
     const side = linkOf(node.link!);
     const column = columnOf(pages, side.target!, node.column) ?? missing(side.target!, node.column);
     return { side, column, ...reader(side.target!, column) };
   };
-  /** The linked rows that are there. From the main side one in the trash is an error: loud beats low. */
+  /** From the main side a linked row in the trash is an error: loud beats a low total. */
   const linked = (at: At, side: Side) => {
     const { alive, trashed } = linkedRows(pages, at.row, side);
     return trashed.length > 0 ? fail("Linked row is in the trash") : alive;
@@ -589,7 +560,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
   };
   const anyOf = (parts: readonly Part[]) => ({ column: parts.some((part) => part.column), rupees: parts.some((part) => part.rupees), name: null });
 
-  /** How a part reads inside &: a column as its cell shows it, a worked-out number like a formula result. */
+  /** Inside &: a column as its cell shows it, a worked-out number like a formula result. */
   const wordsOf = (part: Part): ((value: Value) => string) => {
     if (part.kind === "bool") fail("& takes Text, a Number or a Date, not Yes/No");
     if (part.kind === "text") return (value) => value as string;
@@ -608,7 +579,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
         need(test, "bool", "if");
         if (yes.kind !== no.kind) fail("Both results of if must be of the same kind");
         const empty = emptyOf(yes.kind);
-        // Only the branch that is taken is worked out, so an error or an empty total in the other does not count.
+        // Only the branch taken is worked out, so an error or empty total in the other does not count.
         const run = (at: At) => {
           const chosen = test.run(at);
           return chosen === null ? empty : (chosen ? yes : no).run(at);
@@ -621,7 +592,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
         if (args.length === 0) fail(`${name} takes one or more tests`);
         const tests = args.map(build);
         for (const test of tests) need(test, "bool", name);
-        // Every test is worked out, so an error in any of them shows. An empty answer counts as no.
+        // Every test is worked out, so an error in any shows. An empty answer counts as no.
         const run = (at: At) => {
           const answers = tests.map((test) => test.run(at) === true);
           return name === "and" ? !answers.includes(false) : answers.includes(true);
@@ -702,7 +673,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
         const known = columnOf(pages, database, of.column);
         if (known && known.type !== "relation") fail("count takes a link, like count([Jobs])");
         const side = linkOf(of.column);
-        // Only the rows that are there: one in the trash is not counted, and is no error here.
+        // A row in the trash is not counted, and is no error here.
         return { kind: "number", run: (at) => ({ n: BigInt(linkedRows(pages, at.row, side).alive.length), d: 1n }), column: true, rupees: false, name: null };
       },
     ],
@@ -751,7 +722,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
         const parts = node.parts.map((each) => build(each.of));
         const first = parts[0]!;
         if (first.kind !== "date") need(first, "number", node.parts[1]!.minus ? "-" : "+");
-        // The kinds are settled here, from the left: number ± number, date ± days, days + date, date − date.
+        // From the left: number ± number, date ± days, days + date, date − date.
         let kind = first.kind;
         const steps = parts.slice(1).map((part, i) => {
           const { minus } = node.parts[i + 1]!;
@@ -769,12 +740,11 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
           return (a: Value, b: Value): Value => held(plus(a as Exact, minus ? negate(b as Exact) : (b as Exact)));
         });
         /**
-         * One run of + and − is one step, whatever the order of its parts. Rule 4 first: an empty date
-         * empties it. Then rule 1: empty numbers are 0 when a part with a column in it has a value
-         * (a date counts), and the run is empty when none has.
+         * Rule 4 first: an empty date empties the run. Then rule 1: empty numbers are 0 when a part with a
+         * column in it has a value (a date counts), and the run is empty when none has.
          */
         const run = (at: At) => {
-          // Every part is worked out first, so an error anywhere wins over an empty.
+          // Every part first, so an error anywhere wins over an empty.
           const values = parts.map((part) => part.run(at));
           if (values.includes(null)) {
             if (parts.some((part, i) => values[i] === null && part.kind === "date")) return null;
@@ -790,7 +760,7 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
         const parts = node.parts.map((each) => numbers(each.of, each.over ? "/" : "*"));
         const run = (at: At) => {
           const values = parts.map((part) => part.run(at));
-          // Rule 2: with an empty anywhere the result is empty, and that is settled before dividing by zero.
+          // Rule 2: any empty makes the result empty, settled before dividing by zero.
           if (values.includes(null)) return null;
           let value = values[0]!;
           for (let i = 1; i < values.length; i++) {
@@ -818,12 +788,12 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
             const both = beside(a as Exact | null, left.column, b as Exact | null, right.column);
             return both && compare(both[0], both[1]);
           }
-          // Rule 3: an empty text is "", so text always has an answer. The same letters stored two ways are equal.
+          // Rule 3: empty text is "", so there is always an answer. NFC: the same letters can be stored two ways.
           if (left.kind === "text") {
             const [x, y] = [(a as string).normalize("NFC"), (b as string).normalize("NFC")];
             return textOrder(x, y);
           }
-          // Rule 4 for dates. A yes/no that has no answer leaves the comparison without one too.
+          // Rule 4 for dates. A yes/no without an answer leaves the comparison without one too.
           return a === null || b === null ? null : Number(a) - Number(b);
         };
         const run = (at: At) => {
@@ -841,15 +811,11 @@ const checker = (pages: readonly Page[], book: Book, database: string) => {
   return build;
 };
 
-/** "Total uses itself", "Total and Amount use each other", "A, B and C use each other". */
 const circular = (names: readonly string[]) =>
   names.length === 1 ? `${names[0]} uses itself` : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} use each other`;
 
 const books = new WeakMap<readonly Page[], Book>();
-/**
- * Every formula column of the notebook, checked once per page list. Columns are taken in the order they
- * use each other (found with a loop, not by calling into each other), so a long chain cannot overflow the stack.
- */
+/** Checked once per page list, in order of use. No recursion, so a long chain cannot overflow the stack. */
 const bookOf = (pages: readonly Page[]): Book => {
   const known = books.get(pages);
   if (known) return known;
@@ -865,7 +831,7 @@ const bookOf = (pages: readonly Page[]): Book => {
       for (const ref of refsOf(column.formula ?? "")) {
         const first = columnOf(pages, database, ref.link ?? ref.column);
         if (!first) continue;
-        // The other side of a link is the main column, which lives in the other database.
+        // The other side of a link is the main column, in the other database.
         uses.add(keyOf(first.from ?? database, first.id));
         const second = ref.link !== null && first.type === "relation" ? columnOf(pages, first.target!, ref.column) : undefined;
         if (second) uses.add(keyOf(second.from ?? first.target!, second.id));
@@ -874,7 +840,7 @@ const bookOf = (pages: readonly Page[]): Book => {
     }
   for (const entry of entries.values()) for (const used of entry.uses) if (entries.has(used)) entry.edges.push(used);
 
-  // Tarjan's strongly connected components, with its own stack. A group comes out after everything it uses.
+  // Tarjan's strongly connected components, without recursion. A group comes after everything it uses.
   const groups: string[][] = [];
   const found = new Map<string, number>();
   const low = new Map<string, number>();
@@ -928,7 +894,7 @@ const bookOf = (pages: readonly Page[]): Book => {
       const part = "error" in read ? fail(read.error) : checker(pages, book, database)(read.tree);
       const depth = 1 + Math.max(0, ...entry.edges.map((used) => (book.checks.get(used) as { depth?: number }).depth ?? 0));
       if (depth > MAX_CHAIN) fail("Too many formulas in a chain");
-      // The column's own format when it has one; else rupees when a column inside is in rupees.
+      // The column's own format, else rupees when a column inside is in rupees.
       const format = part.kind !== "number" ? "plain" : (column.format ?? (part.rupees ? "rupees" : "plain"));
       checked = { kind: part.kind, format, run: part.run, depth };
     } catch (thrown) {
@@ -939,24 +905,16 @@ const bookOf = (pages: readonly Page[]): Book => {
   return book;
 };
 
-/**
- * A formula column checked as a whole, before any row: its kind and how a number is shown, or the one
- * error every cell shows. To check a formula that is not saved yet, pass a page list in which the
- * database's `schema` already has it.
- */
+/** To check a formula that is not saved yet, pass a page list whose `schema` already has it. */
 export const checkOf = (pages: readonly Page[], database: string, column: string): { kind: Kind; format: "plain" | "rupees" } | { error: string } => {
   const checked = bookOf(pages).checks.get(keyOf(database, column));
   if (!checked) return { error: "Not a formula" };
   return "error" in checked ? { error: checked.error } : { kind: checked.kind, format: checked.format };
 };
 
-// ── Working out a cell ───────────────────────────────────────────────────────
 /**
- * One formula cell. `note` says when a total inside left empty linked rows out, "1 of 4 linked rows is
- * empty". `skipped` holds every total over linked rows that was read, per row and link, also those with no
- * empty row; that is how the count travels into formulas that use this one. Null when no total was read.
- * A number is already rounded for its format: `exact` is what other formulas and totals use, `text` what
- * is shown, `number` only for sorting.
+ * `exact` is rounded for its format, for other formulas and totals. `number` is only for sorting.
+ * `skipped` has every total read, also with no empty row, for formulas that use this one. Null: none read.
  */
 export type Result = (
   | { readonly kind: "empty" }
@@ -971,12 +929,12 @@ const errorOf = (message: string): Result => ({ kind: "error", message, note: nu
 /** 10,00,000 crore. */
 const LIMIT = 10n ** 13n;
 
-/** Kept, because many cells may share one map. */
+/** Cached, as many cells may share one map. */
 const notes = new WeakMap<Skipped, string | null>();
 const noteOf = (all: Skipped): string | null => {
   const known = notes.get(all);
   if (known !== undefined) return known;
-  // Only the links that have an empty row somewhere are told: all their linked rows, and how many of those are empty.
+  // Only links that have an empty row somewhere count.
   const told = new Set([...all.values()].filter((each) => each.empty.size > 0).map((each) => each.link));
   let [empty, linked] = [0, 0];
   for (const each of all.values()) if (told.has(each.link)) [empty, linked] = [empty + each.empty.size, linked + each.linked];
@@ -990,7 +948,7 @@ const finish = (checked: Exclude<Checked, { error: string }>, value: Value, all:
   if (value === null || value === "") return { kind: "empty", ...more };
   switch (checked.kind) {
     case "number": {
-      // Rounded here, once per cell: Rupees to 2 decimals, Plain to 10. Only this end result is held to the limit.
+      // Rounded once per cell: Rupees to 2 decimals, Plain to 10. Only this end result is held to the limit.
       const exact = rounded(value as Exact, checked.format === "rupees" ? 2 : 10);
       if (abs(exact.n) > LIMIT * exact.d) return errorOf("Too large");
       return { kind: "number", exact, number: Number(exact.n) / Number(exact.d), text: numberText(exact, checked), ...more };
@@ -1019,7 +977,7 @@ const work = (book: Book, row: Page, column: string, today: number): Result => {
     try {
       result = finish(checked, checked.run(at), at.skipped);
     } catch (thrown) {
-      // Anything that is not a `Problem` would be a fault here, such as the stack running out. It is still only an error in a cell.
+      // Not a `Problem`: a fault, such as the stack running out. It is still only an error in a cell.
       result = errorOf(messageOf(thrown, "Too complicated to work out"));
     }
   }
@@ -1027,10 +985,7 @@ const work = (book: Book, row: Page, column: string, today: number): Result => {
   return result;
 };
 
-/**
- * What a formula column shows in a row. `today` is the local day as YYYY-MM-DD. Kept per page list and
- * day, so asking again costs nothing and gives the same object. Never throws.
- */
+/** `today` is the local day as YYYY-MM-DD. Cached per page list and day. Never throws. */
 export const resultOf = (pages: readonly Page[], row: Page, column: Pick<Column, "id">, today: string): Result => {
   try {
     const book = bookOf(pages);

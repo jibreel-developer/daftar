@@ -56,19 +56,19 @@ test("a filter counts only while its column can have the ticked values", () => {
 test("rows are filtered, sorted and searched by what formulas give", () => {
   expect(ids({ filter: { size: ["Big"] } })).toBe("ae");
   expect(ids({ filter: { size: ["Big", "Small"], big: [false] } })).toBe("c");
-  // By the number, not its text (12 comes after 4). Errors and empty results are last both ways.
+  // By number, not text (12 comes after 4). Errors and empty results are last both ways.
   expect(ids({ sort: { column: "share", desc: false } })).toBe("eacbd");
   expect(ids({ sort: { column: "share", desc: true } })).toBe("caebd");
   expect(ids({ sort: { column: "due", desc: true } }).slice(0, 4)).toBe("eacb");
   expect(ids({}, " BIG ")).toBe("ae");
-  expect(ids({}, "zero")).toBe(""); // The words of an error are not found.
+  expect(ids({}, "zero")).toBe(""); // An error's words are not found.
   expect(ids({ filter: { big: [true] }, sort: { column: "share", desc: false } }, "big")).toBe("ea");
 });
 
 test("column widths are kept with the schema, through a change into a formula, and kept in bounds", () => {
   const widths = { qty: 200, note: 1e9, side: 90 };
   expect(readSchema(writeSchema({ ...schema, widths }))).toEqual({ ...schema, widths });
-  expect(readSchema(writeSchema(schema))).toEqual(schema); // As written before there were widths.
+  expect(readSchema(writeSchema(schema))).toEqual(schema); // As written before widths existed.
   expect(turnInto({ ...schema, widths }, formula("note", "1")).widths).toEqual(widths);
   expect(turnInto(schema, formula("note", "1"))).not.toHaveProperty("widths");
   const at = (widths?: Record<string, number | null>) => widthsOf([schema.columns[0]!, schema.columns[1]!, schema.columns.at(-1)!], widths);
@@ -77,7 +77,7 @@ test("column widths are kept with the schema, through a change into a formula, a
   expect(at({ name: -5, qty: 0.4, note: 1e9 })).toEqual([140, 80, 800]);
 });
 
-/** Jobs with a link to Customers. `back` is the name of the other side; `more` changes the Customers page. */
+/** Jobs linked to Customers. `back` names the other side; `more` changes the Customers page. */
 const linked = (back: string | null, { names = {}, more = {}, jobs = {} }: { names?: Record<string, string>; more?: Partial<Page>; jobs?: Partial<Page> } = {}) => {
   const link: Column = { id: "cust", name: "Customer", type: "relation", target: "customers", back };
   const base = (columns: Column[]) => writeSchema({ columns: [{ id: "name", name: "Name", type: "title" }, ...columns], tabs: { table: none, board: none, calendar: none } });
@@ -113,7 +113,7 @@ test("a link cell shows two names, the count, and why its database is not there"
   expect(main("j1", linked("Jobs", { more: { deletedAt: 1 } }))).toEqual({ names: [], count: 0, problem: "The linked database is in the trash" });
   const unreadable = linked("Jobs", { more: { schema: "{" } });
   expect(main("j1", unreadable)).toEqual({ names: [], count: 0, problem: "The linked database cannot be read" });
-  // Nor do the names that are not shown sort the rows, or get found.
+  // Hidden names neither sort the rows nor get found.
   expect(orderIn(unreadable, "jobs", { sort: { column: "cust", desc: true } })).toEqual(["j1", "j2", "j3", "j4"]);
   expect(orderIn(unreadable, "jobs", {}, "asha")).toEqual([]);
   expect(valuesOf(unreadable.find((each) => each.id === "j1")!).cust).toEqual(["chand", "bilal", "asha"]);
@@ -135,7 +135,7 @@ test("link cells are the same when they look the same", () => {
 test("rows are sorted by the first linked name from either side, and not by a hidden or gone side", () => {
   const list = linked("Jobs");
   const sort = (desc: boolean) => ({ sort: { column: "cust", desc } });
-  expect(orderIn(list, "jobs", sort(false))).toEqual(["j2", "j1", "j3", "j4"]); // No links, or only one to a row that is gone: last both ways.
+  expect(orderIn(list, "jobs", sort(false))).toEqual(["j2", "j1", "j3", "j4"]); // No links, or only one to a gone row: last both ways.
   expect(orderIn(list, "jobs", sort(true))).toEqual(["j1", "j2", "j3", "j4"]);
   expect(orderIn(linked("Jobs", { names: { j1: "Zed" } }), "customers", sort(true))).toEqual(["asha", "bilal", "chand", "dev"]);
   expect(orderIn(linked("Jobs", { names: { j2: "A" } }).toReversed(), "customers", sort(false))).toEqual(["asha", "bilal", "chand", "dev"]);

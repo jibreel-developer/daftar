@@ -1,6 +1,6 @@
 import type { Accent, Look } from "./api.ts";
 
-/** Today's grey, and the theme of every settings file that has none. At strength 0 the colours wait unused. */
+/** The plain grey, and the default. At strength 0 the colours wait unused. */
 export const PLAIN: Look = { mode: "auto", colours: ["#3e63dd"], strength: 0, grain: 0 };
 export const ACCENTS = ["graphite", "indigo", "blue", "purple", "pink", "red", "orange", "green", "teal"] as const;
 export const MODES = ["auto", "light", "dark"] as const;
@@ -21,7 +21,7 @@ const over = (paint: Paint, under: Rgb) => mix(under, paint.rgb, paint.alpha);
 const WHITE = grey(1);
 const BLACK = grey(0);
 
-/** WCAG's relative luminance, and the contrast of two of them. */
+/** WCAG's relative luminance and contrast. */
 const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
 const luminance = (rgb: Rgb) => {
   const [r, g, b] = rgb.map(linear) as unknown as Rgb;
@@ -30,9 +30,9 @@ const luminance = (rgb: Rgb) => {
 const between = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 export const contrast = (a: string, b: string) => between(luminance(rgbOf(a)), luminance(rgbOf(b)));
 
-/** How strong the noise of grain.png is on the ground. The page has half of it. */
+/** Strength of grain.png's noise on the ground. The page has half of it. */
 const noiseOf = ({ grain }: Look, dark: boolean) => (grain / 100) * (dark ? 0.08 : 0.14);
-/** What a colour looks like under that noise: the average light of its dots, half black and half white, themselves see-through by half. */
+/** The colour under that noise: the average light of its half black, half white dots at half opacity. */
 const grained = (rgb: Rgb, noise: number): Rgb =>
   noise === 0
     ? rgb
@@ -41,7 +41,7 @@ const grained = (rgb: Rgb, noise: number): Rgb =>
         return light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055;
       }) as unknown as Rgb);
 
-/** The colour itself when it stands out from every surface by `least`, else moved towards `to` just far enough. */
+/** The colour, moved towards `to` just far enough to stand out from every surface by `least`. */
 const fit = (rgb: Rgb, surfaces: readonly Rgb[], least: number, to: Rgb) => {
   const under = surfaces.map(luminance);
   for (let share = 0; share < 1; share += 0.04) {
@@ -51,8 +51,6 @@ const fit = (rgb: Rgb, surfaces: readonly Rgb[], least: number, to: Rgb) => {
   }
   return to;
 };
-
-/* ---------- hue, saturation, lightness ---------- */
 
 /** All from 0 to 1. */
 export type Hsl = { h: number; s: number; l: number };
@@ -74,19 +72,16 @@ export const hexOfHsl = ({ h, s, l }: Hsl) => {
   return hexOf([part(0), part(8), part(4)]);
 };
 
-/* ---------- the colour field of the theme panel ---------- */
-
-/** A colour of the field. `lift`: it was a grey when it was moved, see `hexOfStop`. */
+/** `lift`: it was a grey when it was moved, see `hexOfStop`. */
 export type Stop = Hsl & { lift?: boolean };
 const RADIUS = 90;
 const turned = (h: number) => ((h % 1) + 1) % 1;
-/** Moving a colour keeps its lightness. Only black, white and what is near them show no hue, so what began as a grey
-    comes closer to the middle as it gains saturation, and goes back to that very grey without it. */
+/** A moved grey nears mid lightness as it gains saturation, since near black or white no hue shows. */
 const lightnessOf = ({ s, l, lift }: Stop) => (lift ? l + (clamp(l, 0.4, 0.86) - l) * Math.min(1, s / 0.35) : l);
 export const hexOfStop = (stop: Stop) => hexOfHsl({ ...stop, l: lightnessOf(stop) });
-/** From the centre of the field, y downwards. The hues go round against the clock from red on the right, saturation grows outwards. */
+/** From the centre, y down. Hue runs counterclockwise from red on the right; saturation grows outwards. */
 export const placeOf = ({ h, s }: Hsl) => ({ x: Math.cos(h * 2 * Math.PI) * s * RADIUS, y: -Math.sin(h * 2 * Math.PI) * s * RADIUS });
-/** Moves one colour to a place. The first takes the others along. */
+/** Moving the first colour takes the others along. */
 export const moved = (from: readonly Stop[], at: number, x: number, y: number): Stop[] => {
   const old = from[at]!;
   const far = Math.hypot(x, y) / RADIUS;
@@ -97,27 +92,24 @@ export const moved = (from: readonly Stop[], at: number, x: number, y: number): 
     return at === 0 ? { h: turned(stop.h + h - old.h), s: clamp(stop.s + s - old.s), l: lightnessOf(stop) } : stop;
   });
 };
-/** The same colours as the first one becomes this one. A grey makes all of them that grey. */
+/** Recolours the first and shifts the rest with it. A grey makes all of them that grey. */
 export const picked = (from: readonly Stop[], hex: string): Stop[] => {
   const to = hslOf(hex);
   const first = from[0]!;
   if (to.s === 0) return from.map(({ h }) => ({ h, s: 0, l: to.l }));
   return from.map((stop) => ({ h: turned(stop.h + to.h - first.h), s: clamp(stop.s + to.s - first.s), l: to.l }));
 };
-/** One more colour that goes with the last. */
 export const added = (from: readonly Stop[]): Stop[] => {
   const last = from.at(-1)!;
   return [...from, { h: turned(last.h + 0.18), s: Math.max(0.35, last.s), l: clamp(lightnessOf(last), 0.4, 0.86) }];
 };
 
-/* ---------- the tokens of a theme ---------- */
-
-/** The greys of index.css that the sums below need. theme.test.ts keeps the two the same. */
+/** Must match the greys of index.css; theme.test.ts checks it. */
 export const GREYS = {
   light: { ground: "#d0d0d0", bg: "#ffffff", box: "#f4f4f4", lane: "#efefef", track: "#e6e6e6", thumb: "#ffffff", soft: "#e2e2e2", pop: "#ffffff", text: "#1c1c1c", muted: "#4d4d4d", ctl: "#707070", danger: "#a32f28", fill: "#262626" },
   dark: { ground: "#3a3a3a", bg: "#1a1a1a", box: "#262626", lane: "#282828", track: "#303030", thumb: "#5a5a5a", soft: "#404040", pop: "#2c2c2c", text: "#ededed", muted: "#bcbcbc", ctl: "#969696", danger: "#f4aaa3", fill: "#ededed" },
 } as const;
-/** Deep enough for white text on them. Graphite is the plain black and white of index.css. */
+/** Dark enough for white text. Graphite is the plain black and white of index.css. */
 export const ACCENT_COLOURS: Record<Exclude<Accent, "graphite">, string> = {
   indigo: "#3e63dd",
   blue: "#0b6bd3",
@@ -128,19 +120,19 @@ export const ACCENT_COLOURS: Record<Exclude<Accent, "graphite">, string> = {
   green: "#23784a",
   teal: "#0b7a70",
 };
-/** What the Mac's blurred desktop can look like behind the window: measured over black and over white, and a little more. */
+/** The Mac's blurred desktop behind the window, measured over black and white, plus a margin. */
 const DESKTOP = { light: [grey(0.78), grey(0.96)], dark: [grey(0.15), grey(0.46)] } as const;
 
 const paints = (rgb: Rgb) => (alpha: number): Paint => ({ rgb, alpha });
 const black = paints(BLACK);
 const white = paints(WHITE);
-/** What lies on the ground: see-through, so that it takes the ground's colour. `up` are plates, the rest are states. */
+/** See-through, so they take the ground's colour. */
 const ON_GROUND = {
   light: { line: black(0.13), line2: black(0.22), hover: black(0.06), press: black(0.1), raise: white(0.7), soft: white(0.4), box: white(0.55), field: white(0.75), select: white(0.6), mark: white(0.5) },
   dark: { line: white(0.13), line2: white(0.23), hover: white(0.08), press: white(0.13), raise: white(0.14), soft: white(0.12), box: black(0.25), field: black(0.4), select: white(0.18), mark: white(0.18) },
 } as const;
 
-const TEXT = 4.6; // A little above the 4.5 and 3 that are asked for, as the browser rounds colours again.
+const TEXT = 4.6; // Slightly above WCAG's 4.5 and 3, as the browser rounds colours again.
 const LINE = 3.1;
 const STEPS = 16;
 /** The colours a gradient passes through. */
@@ -154,13 +146,13 @@ const along = (stops: readonly Rgb[]) =>
       });
 const gradient = (stops: readonly Paint[]) => `linear-gradient(to bottom right, ${(stops.length === 1 ? [stops[0]!, stops[0]!] : stops).map(css).join(", ")})`;
 
-/** The main button: its colour, the one under the pointer, and the text on both. `veils` are what lies over all of it. */
+/** The main button: its colour, hover colour and text. `veils` lie over all of it. */
 const fills = (colour: Rgb, surfaces: readonly Rgb[], to: Rgb, prefix: string, veils: readonly ((rgb: Rgb) => Rgb)[] = [(rgb) => rgb]): Tokens => {
   let fill = fit(colour, surfaces, LINE, to);
   const reads = (ink: Rgb) => veils.every((veil) => between(luminance(veil(ink)), luminance(veil(fill))) >= TEXT);
   let ink = [WHITE, rgbOf("#1a1a1a"), BLACK].find(reads);
   if (!ink) {
-    ink = to === BLACK ? WHITE : BLACK; // Then the button gives in, further away from what it lies on.
+    ink = to === BLACK ? WHITE : BLACK; // Then the button gives in, moving away from what it lies on.
     for (let share = 0; share < 1 && !reads(ink); share += 0.04) fill = mix(fill, to, 0.04);
   }
   return {
@@ -174,7 +166,7 @@ const fills = (colour: Rgb, surfaces: readonly Rgb[], to: Rgb, prefix: string, v
 const groundTokens = (look: Look, accent: Accent, dark: boolean, glass: boolean) => {
   const mode = dark ? "dark" : "light";
   const strength = look.strength / 100;
-  // From 0 to 10 the grey gives way to the theme, so that the slider has no jump at its start.
+  // From 0 to 10 the grey gives way to the theme, so the slider has no jump at its start.
   const start = clamp(strength / 0.1);
   const base = paints(grey(dark ? 0.13 : 0.965))(0.92 * strength);
   const tint = (0.25 + 0.55 * strength) * (dark ? 0.8 : 1) * start;
@@ -187,7 +179,7 @@ const groundTokens = (look: Look, accent: Accent, dark: boolean, glass: boolean)
   };
 
   const NEEDED = 5.2;
-  /** The ground with this much grey under the theme: where some is missing, the desktop shows. */
+  /** The ground with `solid` grey under the theme. Where some is missing, the desktop shows. */
   const grounded = (solid: number) => {
     const under = solid === 1 ? [plain] : [plain, ...DESKTOP[mode].map((each) => mix(each, plain, solid))];
     /** Every colour the ground can have somewhere. */
@@ -196,7 +188,7 @@ const groundTokens = (look: Look, accent: Accent, dark: boolean, glass: boolean)
       const ink = luminance(tone === "light" ? BLACK : WHITE);
       return Math.min(...surfaces(ground(stops), tone).map((each) => between(luminance(each), ink)));
     };
-    /** The colours, moved as little as it takes for the text of this tone to be read everywhere. */
+    /** Moves the colours as little as it takes for text of this tone to be readable everywhere. */
     const eased = (from: readonly Rgb[], tone: "light" | "dark") => {
       let now = from;
       for (let share = 0.05; share <= 1.001 && worst(now, tone) < NEEDED; share += 0.05) now = from.map((stop) => mix(stop, tone === "light" ? WHITE : BLACK, share));
@@ -206,20 +198,20 @@ const groundTokens = (look: Look, accent: Accent, dark: boolean, glass: boolean)
       const stops = eased(given.flatMap((stop) => eased([stop], tone)), tone); // Again for all: between two stops a gradient can be darker than both.
       return { solid, tone, stops, seen: ground(stops), reads: worst(stops, tone) >= NEEDED };
     };
-    // Dark or light text, whichever reads better on these colours, or else the one that can be made to.
+    // Dark or light text, whichever reads better, or else the one that can be made to.
     const [better, other] = worst(given, "light") >= worst(given, "dark") ? (["light", "dark"] as const) : (["dark", "light"] as const);
     const first = as(better);
     if (first.reads) return first;
     const second = as(other);
     return second.reads ? second : first;
   };
-  // A thin theme leaves the text to the desktop. Then less of it shows.
+  // A thin theme leaves the text to the desktop. If it cannot be read, less desktop shows.
   let found = grounded(glass ? 1 - start : 1);
   while (!found.reads && found.solid < 1) found = grounded(Math.min(1, found.solid + 0.05));
   const { solid, tone, stops, seen } = found;
   const on = surfaces(seen, tone);
   const ink = tone === "light" ? BLACK : WHITE;
-  /** Where the quieter text stands: never on a press, a mark or a selection for long. */
+  /** Where the quieter text stands: never long on a press, a mark or a selection. */
   const quiet = seen.flatMap((each) => [each, ...[ON_GROUND[tone].hover, ON_GROUND[tone].raise, ON_GROUND[tone].soft, ON_GROUND[tone].box].map((paint) => over(paint, each))]);
   const greys = GREYS[tone];
   const tints = ON_GROUND[tone];
@@ -257,14 +249,14 @@ const groundTokens = (look: Look, accent: Accent, dark: boolean, glass: boolean)
     "--ground-mark": css(tints.mark),
     "--ground-box": css(tints.box),
     "--ground-field": css(tints.field),
-    "--ground-pop": hexOf(over(tints.box, middle)), // Not see-through: it hides what it lies on.
+    "--ground-pop": hexOf(over(tints.box, middle)), // Solid: it hides what it lies on.
     "--raise": css(tints.raise),
     ...fills(colour ?? rgbOf(greys.fill), on, ink, "ground-"),
   };
   return { tokens, surfaces: on, quiet };
 };
 
-/** On the page, which has the theme's colours as a light wash over everything but covers, and in menus, which have none. */
+/** The page has the theme as a light wash over everything but covers. Menus have none. */
 const pageTokens = (look: Look, accent: Accent, dark: boolean) => {
   const mode = dark ? "dark" : "light";
   const greys = GREYS[mode];
@@ -309,19 +301,15 @@ const pageTokens = (look: Look, accent: Accent, dark: boolean) => {
   return { tokens, washes };
 };
 
-/** Light or dark under the sidebar. */
 export const isGroundDark = (look: Look, dark: boolean) => (look.mode === "auto" ? dark : look.mode === "dark");
 const isPlain = (look: Look, dark: boolean) => look.strength === 0 && look.grain === 0 && isGroundDark(look, dark) === dark;
 
-/**
- * The custom properties that turn the grey of index.css into this theme: none at all for the grey itself.
- * Only checked numbers and colours made here go into them, never text from a settings file.
- */
+/** Empty for the plain grey. Only checked numbers and colours made here, never text from a settings file. */
 export const themeTokens = (look: Look, accent: Accent, dark: boolean, glass = false): Tokens => {
   if (isPlain(look, dark) && accent === "graphite") return {};
   const same = look.strength === 0 && isGroundDark(look, dark) === dark;
   const ground = groundTokens(look, accent, isGroundDark(look, dark), glass).tokens;
-  // Then the ground keeps its grey. An accent changes what has that colour, and grain asks for clearer text.
+  // Then the ground stays grey, except what the accent colours and the text that grain makes clearer.
   const kept = (name: string) => (accent !== "graphite" && /accent|ring|fill/.test(name)) || (look.grain > 0 && /text|muted|danger|ctl/.test(name));
   if (same) for (const name of Object.keys(ground)) if (!kept(name)) delete ground[name];
   return {
@@ -330,7 +318,7 @@ export const themeTokens = (look: Look, accent: Accent, dark: boolean, glass = f
     ...(look.grain > 0 && { "--grain": String(Number(noiseOf(look, isGroundDark(look, dark)).toFixed(4))), "--page-grain": String(Number((noiseOf(look, dark) / 2).toFixed(4))) }),
   };
 };
-/** For the theme panel, which is light or dark with the sidebar but has no wash. */
+/** For the theme panel: light or dark with the sidebar, but with no wash. */
 export const panelTokens = (accent: Accent, dark: boolean): Tokens => pageTokens(PLAIN, accent, dark).tokens;
 
 /** For the tests: what the text of a theme stands on. */

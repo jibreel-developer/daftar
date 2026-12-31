@@ -30,14 +30,11 @@ type Props = {
 };
 const useCurrent = () => useStore((state) => (state.panel && !state.narrow ? state.open?.id : null));
 
-/** Changes one tab's settings as saved when the change gets its turn. */
+/** Works on the tab as saved when the change gets its turn. */
 export const editTab = (database: string, view: View, change: (tab: Tab) => Partial<Tab>) =>
   editSchema(database, (now) => ({ ...now, tabs: { ...now.tabs, [view]: { ...now.tabs[view], ...change(now.tabs[view]) } } }));
 
-/**
- * Adds a row the tab still shows: each filtered column takes its first ticked value.
- * A formula's value cannot be given, so its filter is cleared. `set` wins over the filter. Its id, or null.
- */
+/** Fills in each filter's first tick, so the row shows; clears formula filters. `set` wins. Its id, or null. */
 export const addRow = async (database: string, view: View, set: Record<string, Cell> = {}) => {
   const schema = schemaOf(livePage(database));
   const values: Record<string, Cell> = {};
@@ -47,21 +44,19 @@ export const addRow = async (database: string, view: View, set: Record<string, C
       if (column.type === "formula") formulas.push(column.id);
       else values[column.id] = column.type === "multi" ? [ticked[0] as string] : ticked[0]!;
     }
-  // Not awaited: the row takes its turn right after it, and both belong to the notebook that is open now.
+  // Not awaited: both changes must belong to the notebook that is open now.
   if (formulas.length) void editTab(database, view, (now) => ({ filter: Object.fromEntries(Object.entries(now.filter).filter(([id]) => !formulas.includes(id))) }));
   const row = await newRow(database);
   if (row) for (const [column, value] of Object.entries({ ...values, ...set })) void setCell(row, column, value);
   return row;
 };
 
-/** Adds a row with one value set, and opens it. */
 const addWith = async (database: string, view: View, column: string, value: string | null, cleared: () => void) => {
   cleared();
   const row = await addRow(database, view, { [column]: value });
   if (row) void openRow(row, "title");
 };
 
-/** Adds the missing column and makes the tab use it. */
 const addColumn = (database: string, view: "board" | "calendar", column: Column) =>
   editSchema(database, (now) => ({
     ...now,
@@ -78,9 +73,7 @@ const Missing = ({ text, add, onAdd }: { text: string; add: string; onAdd: () =>
   </div>
 );
 
-/* ---------- board ---------- */
-
-/** The card being dragged. Kept here, as the sidebar does: WebKit hides a custom type from dataTransfer while the drag is on. */
+/** Not read from dataTransfer: WebKit hides a custom type there during the drag. */
 let draggedRow: string | null = null;
 
 export function Board({ database, schema, rows, cleared }: Props) {
@@ -217,9 +210,9 @@ function Lane(props: {
   );
 }
 
-/** This year goes without saying. */
+/** Leaves out the current year. */
 const shortDay = (text: string) => text.replace(` ${new Date().getFullYear()}`, "");
-/** Like the typed values: an empty result and a No are left out, a Yes shows the column's name. */
+/** Like typed values: empty and No are left out, Yes shows the column's name. */
 const shownResult = (column: Column, result: Result) => {
   if (result.kind === "empty" || (result.kind === "bool" && !result.yes)) return null;
   const text = resultText(result);
@@ -238,10 +231,10 @@ const shownResult = (column: Column, result: Result) => {
   );
 };
 
-/** What a card shows for one value, or null when it is empty. */
+/** Null when it is empty. */
 const shownValue = (row: Page, column: Column, result: Result | undefined, links: Links | undefined) => {
   if (result) return shownResult(column, result);
-  // Before the stored value: the other side of a link stores nothing, and ids of rows that are gone are no links.
+  // Before the stored value: the other side stores nothing, and ids of rows that are gone are no links.
   if (links) return links.count > 0 ? <LinkNames links={links} /> : null;
   const value = cellOf(row, column);
   if (value === null || value === "" || value === false || (Array.isArray(value) && value.length === 0)) return null;
@@ -264,7 +257,7 @@ const shownValue = (row: Page, column: Column, result: Result | undefined, links
 };
 
 type CardProps = { row: Page; column: Column; shown: readonly Side[]; results: readonly Result[]; links: ReadonlyMap<string, Links>; current: boolean };
-/** Each edit brings a whole new page list; a card draws again only when its own values, its results, its links or the columns changed. */
+/** Each edit brings a new page list; a card draws again only when what it shows changed. */
 const Card = memo(
   function Card({ row, column, shown, results, links, current }: CardProps) {
     const name = titleOf(row);
@@ -344,8 +337,6 @@ const Card = memo(
   },
   (a, b) => a.row.props === b.row.props && a.row.title === b.row.title && a.column === b.column && a.shown === b.shown && a.current === b.current && sameResults(a.results, b.results) && sameLinks(a.links, b.links),
 );
-
-/* ---------- calendar ---------- */
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** The month each calendar shows, for this session. */

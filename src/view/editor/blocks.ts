@@ -3,7 +3,7 @@ import { type EditorState, NodeSelection, TextSelection, type Transaction } from
 import { dropPoint } from "@tiptap/pm/transform";
 import type { IconName } from "../icons.tsx";
 
-/** Blocks made of text. Any of them can be turned into any other. */
+/** Any of these can be turned into any other. */
 export const TEXT_BLOCKS = {
   text: { label: "Text", icon: "text", words: "paragraph plain" },
   heading1: { label: "Heading 1", icon: "head", words: "h1 title" },
@@ -26,13 +26,10 @@ const LISTS: Partial<Record<string, { list: string; item: string }>> = {
 const isList = (node: Node) => Object.values(LISTS).some((each) => each!.list === node.type.name);
 const isItem = (node: Node) => node.type.name === "listItem" || node.type.name === "taskItem";
 
-/** A block the handle can grab: a top-level block or a list item, by its position in the document. */
+/** A top-level block or a list item, by its position in the document. */
 export type Block = { pos: number; node: Node };
 
-/**
- * The innermost block holding `pos`. The only item of a list stands for the whole list, because
- * taking it away must not leave an empty list behind.
- */
+/** The innermost block at `pos`. A list's only item stands for the whole list, so no empty list is left. */
 export const blockAt = (doc: Node, pos: number): Block | null => {
   const $pos = doc.resolve(Math.min(pos, doc.content.size));
   let depth = $pos.depth;
@@ -47,10 +44,7 @@ export const blockAt = (doc: Node, pos: number): Block | null => {
   return $pos.nodeBefore && { pos: $pos.pos - $pos.nodeBefore.nodeSize, node: $pos.nodeBefore };
 };
 
-/**
- * The block a command typed at `pos` is about. Like blockAt, but a later line of a quote or list item
- * stands for itself, so the command leaves the lines around it and what holds them alone.
- */
+/** Like blockAt, but a later line of a quote or list item stands for itself. */
 export const lineAt = (doc: Node, pos: number): Block | null => {
   const $pos = doc.resolve(pos);
   if ($pos.depth < 2 || !$pos.parent.isTextblock) return blockAt(doc, pos);
@@ -62,7 +56,7 @@ export const lineAt = (doc: Node, pos: number): Block | null => {
   return isItem(block.node) || isList(block.node) ? block : around; // Not a quote around the whole list.
 };
 
-/** True when what was typed after "/" could mean this command. A space right after it means it is plain text. */
+/** A space right after "/" means it is plain text. */
 export const matchesCommand = (query: string, { label, words }: { label: string; words: string }) => {
   if (/^\s/.test(query)) return false;
   const wanted = query.trim().toLowerCase();
@@ -70,7 +64,7 @@ export const matchesCommand = (query: string, { label, words }: { label: string;
   return name.startsWith(wanted) || `${name} ${words}`.split(" ").some((word) => word.startsWith(wanted));
 };
 
-/** The list item `block` stands for, when it is a list with one item. */
+/** The item of a list that has only one, else the node itself. */
 const itemIn = (node: Node): Node => (isList(node) && node.childCount === 1 ? node.firstChild! : node);
 
 export const textBlockOf = (block: Node): TextBlock | null => {
@@ -87,7 +81,7 @@ export const textBlockOf = (block: Node): TextBlock | null => {
   };
   return simple[block.type.name] ?? null;
 };
-/** Like textBlockOf, but a list item also knows which kind of list it is in. */
+/** Like textBlockOf, but a list item also knows its kind of list. */
 export const kindAt = (doc: Node, { pos, node }: Block): TextBlock | null =>
   textBlockOf(node.type.name === "listItem" ? doc.resolve(pos).parent : node);
 
@@ -121,7 +115,7 @@ const build = (schema: Schema, type: TextBlock, source: Node, rest: readonly Nod
   return [nodes.heading!.create({ level: Number(type.at(-1)) }, inline), ...rest];
 };
 
-/** Turns the block at `pos` into another kind, keeping its text, its nested blocks and its place. */
+/** Keeps the block's text, its nested blocks and its place. */
 export const turnInto = (state: EditorState, pos: number, type: TextBlock): Transaction | null => {
   const { doc, schema, tr } = state;
   const block = doc.nodeAt(pos);
@@ -158,7 +152,7 @@ export const turnInto = (state: EditorState, pos: number, type: TextBlock): Tran
   return tr.setSelection(TextSelection.create(tr.doc, end)).scrollIntoView();
 };
 
-/** Puts `node` right after the block, with the cursor in it. In a list, a list item stays an item. */
+/** The cursor goes into `node`. After a list item it becomes an item too. */
 export const insertAfter = (state: EditorState, { pos, node: block }: Block, node: Node): Transaction => {
   const at = pos + block.nodeSize;
   const { tr, schema } = state;
@@ -174,7 +168,7 @@ export const insertAfter = (state: EditorState, { pos, node: block }: Block, nod
   return tr.setSelection(selection).scrollIntoView();
 };
 
-/** Deletes the block, leaving one empty line when it was the last thing on the page. */
+/** Leaves one empty line when it was the last thing on the page. */
 export const removeBlock = (state: EditorState, { pos, node }: Block): Transaction => {
   const { tr, schema } = state;
   if (state.doc.childCount === 1 && state.doc.firstChild === node) tr.replaceWith(0, state.doc.content.size, schema.nodes.paragraph!.create());
@@ -182,7 +176,6 @@ export const removeBlock = (state: EditorState, { pos, node }: Block): Transacti
   return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size)), -1)).scrollIntoView();
 };
 
-/** Swaps the block with its neighbour above or below, keeping the cursor in it. */
 export const shiftBlock = (state: EditorState, block: Block, by: -1 | 1): Transaction | null => {
   const $pos = state.doc.resolve(block.pos);
   const index = $pos.index();
@@ -196,10 +189,7 @@ export const shiftBlock = (state: EditorState, block: Block, by: -1 | 1): Transa
   return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(to + offset, tr.doc.content.size)))).scrollIntoView();
 };
 
-/**
- * Drops a dragged list item at `at`. Null when ProseMirror's own drop is right, which is inside a list.
- * Anywhere else it would put the item in a bulleted list, whatever list it came from.
- */
+/** Null where ProseMirror's own drop is right: inside a list. Elsewhere it always makes a bulleted list. */
 export const dropItem = (state: EditorState, { pos, node }: Block, at: number, move: boolean): Transaction | null => {
   if (!isItem(node)) return null;
   const { doc, tr } = state;

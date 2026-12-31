@@ -7,7 +7,7 @@ import { getState, livePage, openPage, search, set, titleOf, useStore } from "./
 import { Command, CommandGroup, CommandInput, CommandItem, CommandLabel, CommandList } from "./ui/command.tsx";
 import { Dialog, DialogContent, DialogTitle, useFocusBack } from "./ui/dialog.tsx";
 
-/** Pages opened lately, then the ones edited lately. Not the one already on screen. */
+/** Opened lately, then edited lately, without the page on screen. */
 const recentPages = (): Hit[] => {
   const { recent, pages, open } = getState();
   const edited = [...pages].sort((a, b) => b.updatedAt - a.updatedAt).map((page) => page.id);

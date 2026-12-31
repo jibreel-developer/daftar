@@ -71,9 +71,10 @@ test("a name with ] is written ]], no name is Untitled, and a name two columns s
     Item: ["[Item].[Name]", "[Item].[Rate]", "[Item].[a]]b]", "[Item].[Untitled]", "sum([Item].[Rate])", "sum([Item].[a]]b])", "count([Item])"],
     "Who [x]": ["[Who [x]]].[Name]", "[Who [x]]].[City]", "count([Who [x]]])"],
   });
-  // Customers now has two called Jobs, one of them hidden: neither can be written.
+  // Two columns called Jobs, one of them hidden: neither can be written.
   expect(linksIn(pages, "c")).toEqual({});
-  // The same for a link and a plain column, and for two plain ones across a link. The own ones stay: the editor says which to rename.
+  // Same for a link and a plain column, and for two plain ones across a link.
+  // Own ones stay: the editor says which to rename.
   const twice = [items(), customers, jobs(column("item2", "text", { name: "Item" }), column("qty2", "number", { name: "Qty" }))];
   expect(Object.keys(linksIn(twice, "j"))).toEqual(["Customer"]);
   expect(offersOf(twice, "j").columns.map((each) => each.name)).toEqual(["Name", "Qty", "Amount", "State", "Broken", "Item", "Qty"]);

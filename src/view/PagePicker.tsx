@@ -9,7 +9,6 @@ import { titleOf, useStore } from "./store.ts";
 import { ifLost } from "./ui/focus.ts";
 import { Popover, PopoverContent } from "./ui/popover.tsx";
 
-/** A request to choose a page, or also a web address, next to some place in the editor. */
 type Request = {
   at: () => DOMRect;
   label: string;
@@ -69,7 +68,7 @@ function Picker({ at, label, web, pick, done }: Request) {
       open
       onOpenChange={() => {
         show(null);
-        ifLost(done)(); // Not when something took the focus, such as the search.
+        ifLost(done)(); // Not when something else, such as the search, took the focus.
       }}
     >
       <PopoverContent anchor={anchor} className="lkp" aria-label={label} onKeyDown={move} finalFocus={false}>

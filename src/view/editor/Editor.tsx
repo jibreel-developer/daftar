@@ -17,10 +17,7 @@ let composing = false;
 document.addEventListener("compositionstart", () => (composing = true), true);
 document.addEventListener("compositionend", () => (composing = false), true);
 
-/**
- * Stops editing without losing an unfinished IME composition. Blurring makes WebKit commit it.
- * ProseMirror ignores composition events once read-only, so it must see the end first.
- */
+/** Blurring makes WebKit commit an IME composition. ProseMirror must see that before it is read-only. */
 let focused: HTMLElement | null = null;
 const lock = async (editor: TiptapEditor) => {
   focused = document.activeElement as HTMLElement | null;
@@ -43,7 +40,6 @@ const Keys = Extension.create({
   addKeyboardShortcuts: () => ({
     "Mod-Shift-ArrowUp": shift(-1),
     "Mod-Shift-ArrowDown": shift(1),
-    // Follows the link at the cursor, or ticks the checklist item.
     "Mod-Enter": ({ editor }) => {
       if (editor.isActive("link")) {
         const { href } = editor.getAttributes("link");
@@ -77,8 +73,7 @@ const Keys = Extension.create({
   }),
 });
 
-// All of this is constant, because a new object makes Tiptap update ProseMirror on every render,
-// even in the middle of a composition.
+// Constant: a new object makes Tiptap update ProseMirror on every render, even while composing.
 const allExtensions = [
   ...extensions,
   Keys,
