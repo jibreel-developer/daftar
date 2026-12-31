@@ -4,6 +4,8 @@
 
 Daftar is a desktop app for notes and simple databases. Everything you write stays in folders you choose on your own computer, and you don't need an account.
 
+**Daftar** (دفتر, दफ़्तर) is said *DAF-tar*, or closer to *DUFF-ter* in Hindi and Urdu. It means "notebook" or "register" in Arabic, Persian and Urdu. In Hindi and Urdu it's also the everyday word for "office".
+
 > **This is an early version.** Keep a backup of your project folders.
 
 ## Download
